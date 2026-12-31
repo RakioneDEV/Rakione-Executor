@@ -192,7 +192,7 @@ jobs:
       - name: Update the hash on the website
         working-directory: website
         run: |
-          PAGE=src/designs/contour/index.tsx
+          PAGE=Website/src/designs/contour/index.tsx
           grep -q '^const INSTALL_SHA256 = "' "$PAGE"
           SUM="$(sha256sum < ../out/install.sh | cut -d' ' -f1)"
           sed -i "s/^const INSTALL_SHA256 = \".*\";/const INSTALL_SHA256 = \"$SUM\";/" "$PAGE"
