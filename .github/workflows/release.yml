@@ -80,6 +80,7 @@ jobs:
           elif [ "$(printf '%s\n' "$ONLINE" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
               echo "$VERSION is older than $ONLINE"; exit 1
           fi
+          [ -f "packaging/notes/$VERSION.md" ] || { echo "write packaging/notes/$VERSION.md"; exit 1; }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "online=$ONLINE" >> "$GITHUB_OUTPUT"
 
@@ -204,5 +205,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "v$VERSION" >/dev/null 2>&1 && exit 0
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Rakione $VERSION" --generate-notes \
-              out/AUDIT.md out/SHA256SUMS
+          gh release create "v$VERSION" --prerelease --target "$GITHUB_SHA" \
+              --title "Rakione Executor A-$VERSION" --notes-file "packaging/notes/$VERSION.md" \
+              out/*.tar.gz out/install.sh out/AUDIT.md out/SHA256SUMS

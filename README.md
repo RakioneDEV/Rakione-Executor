@@ -36,7 +36,7 @@
 
 Rakione runs your Luau scripts inside the Android `x86_64` Roblox client on Linux.
 It is a native library (`librakione.so`, written in Rust) loaded by our fork of
-[Nightcap](https://github.com/CoderDayton/nightcap), plus a desktop app to write and
+[Nightcap](https://github.com/RakioneDEV/rakione-nightcap), plus a desktop app to write and
 run scripts, an installer command, and an MCP server.
 
 It currently targets Roblox **2.750.2046**. On any other build it hooks nothing and
