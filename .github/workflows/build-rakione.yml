@@ -32,6 +32,11 @@ jobs:
         with:
           toolchain: 1.99.1
 
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: ${{ matrix.copy }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Build
         run: cargo build --locked --release --bins --lib --features public
 
