@@ -1,0 +1,208 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: Replace the release that is online with the same version
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  LIVE: https://rakione-dl.ryvione.dev/rakione
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/build-rakione.yml
+
+  decompiler:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Kiet1308/Tovek
+          ref: 1e6f34616cc8b9e8e78726b31e4b8d7dadd3d2a3
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: nightly-2026-06-15
+      - run: |
+          RUSTFLAGS="--remap-path-prefix=$HOME=." cargo build --release --locked -p luau-lifter --bin luau-lifter
+          mkdir out
+          cp target/release/luau-lifter out/rakione-decompiler
+          strip out/rakione-decompiler
+          cp LICENSE.txt out/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rakione-decompiler
+          path: out/
+          if-no-files-found: error
+
+  package:
+    needs: [build, decompiler]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+
+      - run: python3 packaging/audit.py --check
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: artifacts
+
+      - name: Both builds must be identical
+        run: diff -r artifacts/rakione-a artifacts/rakione-b
+
+      - name: Check the version
+        id: version
+        env:
+          REPLACE: ${{ inputs.replace }}
+        run: |
+          VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
+          ONLINE="$(curl -fsS "$LIVE/release.bin" | tail -c +65 | jq -r .version)"
+          if [ "$ONLINE" = "$VERSION" ]; then
+              [ "$REPLACE" = true ] || { echo "$VERSION is already online"; exit 1; }
+          elif [ "$(printf '%s\n' "$ONLINE" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
+              echo "$VERSION is older than $ONLINE"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "online=$ONLINE" >> "$GITHUB_OUTPUT"
+
+      - name: Package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          . packaging/nightcap.env
+          curl -fL --retry 3 -o "$RUNNER_TEMP/Nightcap.AppImage" "$NIGHTCAP_URL"
+          echo "$NIGHTCAP_SHA256  $RUNNER_TEMP/Nightcap.AppImage" | sha256sum -c
+          chmod +x artifacts/rakione-a/{ui,rakione,rakione-mcp} artifacts/rakione-decompiler/rakione-decompiler
+          sudo apt-get update && sudo apt-get install --yes libfuse2t64
+          sh packaging/package.sh "$VERSION" artifacts/rakione-a "$RUNNER_TEMP/Nightcap.AppImage" artifacts/rakione-decompiler out
+          cp AUDIT.md out/
+
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be
+        with:
+          subject-path: out/*.tar.gz
+
+      - name: Summary to review before approving
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ONLINE: ${{ steps.version.outputs.online }}
+        run: |
+          LAST="$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
+          {
+            echo "## $VERSION (online: $ONLINE), commit $GITHUB_SHA"
+            echo '```'; cat out/SHA256SUMS; echo '```'
+            echo "## Audit changes since ${LAST:-the first release}"
+            echo '```diff'
+            if [ -n "$LAST" ]; then git diff "$LAST" -- AUDIT.md; else cat AUDIT.md; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ryvione/RakioneWEB-API
+          token: ${{ secrets.WEBSITE_TOKEN }}
+          path: website
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release
+          path: out
+
+      - name: Sign
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+          KEY_PASSPHRASE: ${{ secrets.KEY_PASSPHRASE }}
+        run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/key.pem"' EXIT
+          printf '%s\n' "$RELEASE_KEY" > "$RUNNER_TEMP/key.pem"
+          ARCHIVE="$(echo out/*-x86_64.tar.gz)"
+          (cd out && sha256sum -c SHA256SUMS)
+          sh packaging/sign.sh "$RUNNER_TEMP/key.pem" "$VERSION" "$ARCHIVE"
+          head -c 64 out/release.bin > "$RUNNER_TEMP/sig"
+          tail -c +65 out/release.bin > "$RUNNER_TEMP/json"
+          printf '302a300506032b6570032100%s' "$(cat src/bin/release.pub)" | xxd -r -p > "$RUNNER_TEMP/pub"
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/pub" \
+              -in "$RUNNER_TEMP/json" -sigfile "$RUNNER_TEMP/sig"
+
+      - name: Upload to R2
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          put() {
+              printf 'user = "%s:%s"\n' "$R2_ACCESS_KEY_ID" "$R2_SECRET_ACCESS_KEY" |
+              curl -fsS -K - --aws-sigv4 aws:amz:auto:s3 -H 'x-amz-content-sha256: UNSIGNED-PAYLOAD' \
+                  -H "Content-Type: $2" -H "Cache-Control: $3" -T "$1" \
+                  "$R2_ENDPOINT/rakione-releases/rakione/$(basename "$1")"
+          }
+          check() {
+              [ "$(curl -fsSL "$LIVE/$(basename "$1")" | sha256sum)" = "$(sha256sum < "$1")" ] ||
+                  { echo "live copy of $(basename "$1") differs"; exit 1; }
+          }
+          ARCHIVE="$(echo out/*-x86_64.tar.gz)"
+          INSTALLER="$(echo out/*-installer.tar.gz)"
+          LONG='public, max-age=2592000, immutable'
+          put "$ARCHIVE" application/gzip "$LONG"
+          put "$INSTALLER" application/gzip "$LONG"
+          check "$ARCHIVE"; check "$INSTALLER"
+          put out/install.sh 'text/x-shellscript; charset=utf-8' no-store
+          put out/release.bin application/octet-stream no-store
+          check out/install.sh; check out/release.bin
+
+      - name: Update the hash on the website
+        working-directory: website
+        run: |
+          PAGE=src/designs/contour/index.tsx
+          grep -q '^const INSTALL_SHA256 = "' "$PAGE"
+          SUM="$(sha256sum < ../out/install.sh | cut -d' ' -f1)"
+          sed -i "s/^const INSTALL_SHA256 = \".*\";/const INSTALL_SHA256 = \"$SUM\";/" "$PAGE"
+          git diff --quiet && exit 0
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+              commit -qm "Update install.sh hash for $VERSION" -- "$PAGE"
+          git push
+
+      - name: GitHub release and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "v$VERSION" >/dev/null 2>&1 && exit 0
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Rakione $VERSION" --generate-notes \
+              out/AUDIT.md out/SHA256SUMS

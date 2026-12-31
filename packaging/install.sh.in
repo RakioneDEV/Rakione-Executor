@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -eu
+
+main() {
+    [ "$(uname -sm)" = "Linux x86_64" ] || { echo "Rakione needs 64-bit x86 Linux." >&2; exit 1; }
+    [ "$(id -u)" != 0 ] || { echo "Run this as your normal user, without sudo." >&2; exit 1; }
+    dir="$(mktemp -d)"
+    trap 'rm -rf "$dir"' EXIT
+    echo "Downloading the Rakione installer"
+    curl -fL --progress-bar "https://rakione.ryvione.dev/download/@FILE@" -o "$dir/installer.tar.gz"
+    echo "Expected SHA-256: @SHA256@"
+    got="$(sha256sum < "$dir/installer.tar.gz" | cut -d' ' -f1)"
+    echo "Download SHA-256: $got"
+    [ "$got" = "@SHA256@" ] || {
+        echo "SHA-256 does not match. Nothing was installed. Try again." >&2
+        exit 1
+    }
+    echo "SHA-256 OK"
+    tar -xzf "$dir/installer.tar.gz" -C "$dir" rakione
+    "$dir/rakione" setup
+}
+
+main

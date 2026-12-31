@@ -1,0 +1,7 @@
+/target
+/scripts/
+/logs/
+*.log
+*.pem
+*.so
+__pycache__/

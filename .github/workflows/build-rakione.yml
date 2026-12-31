@@ -1,0 +1,56 @@
+name: build-rakione
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        copy: [a, b]
+    runs-on: ubuntu-24.04
+    container: ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+    env:
+      RUSTFLAGS: --remap-path-prefix=/github/home=.
+      CFLAGS: -ffile-prefix-map=/github/home=.
+      CXXFLAGS: -ffile-prefix-map=/github/home=.
+    steps:
+      - name: Install system dependencies
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends \
+            build-essential ca-certificates curl git python3 pkg-config libgtk-3-dev \
+            libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev \
+            libxcursor-dev libxinerama-dev libgl1-mesa-dev libasound2-dev
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.99.1
+
+      - name: Build
+        run: cargo build --locked --release --bins --lib --features public
+
+      - name: Collect third-party licenses
+        run: python3 packaging/licenses.py > target/release/THIRD-PARTY-LICENSES.txt
+
+      - name: Test
+        if: matrix.copy == 'a'
+        run: |
+          cargo test --locked --release --lib --features public -- clean_tests:: ws:: ws_lua:: instance_cache:: drawing:: overlay_geom:: logpath:: status:: sockpath:: web_id:: trace:: compiler:: build_id_tests::
+          cargo test --locked --release --bin rakione-mcp --bin ui --bin rakione --features public
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rakione-${{ matrix.copy }}
+          path: |
+            target/release/librakione.so
+            target/release/ui
+            target/release/rakione-mcp
+            target/release/rakione
+            target/release/THIRD-PARTY-LICENSES.txt
+          if-no-files-found: error
