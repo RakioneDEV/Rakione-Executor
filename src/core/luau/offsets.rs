@@ -66,23 +66,13 @@ pub(crate) const P_SIZECODE: usize = offset_of!(Proto, sizecode);
 
 pub(crate) const MAX_GC_RESULTS: usize = 8_000_000;
 
-pub(crate) const TT_TABLE: u32 = 6;
+pub(crate) const CL_IS_C: usize = offset_of!(LClosure, is_c);
 
-pub(crate) const TT_FUNCTION: u32 = 7;
+pub(crate) const CL_ENV: usize = offset_of!(LClosure, env);
 
-pub(crate) const TT_STRING: u32 = 5;
+pub(crate) const CL_P: usize = offset_of!(LClosure, p);
 
-pub(crate) const TT_USERDATA: u32 = 8;
-
-pub(crate) const TT_CLASS: u32 = 11;
-
-pub(crate) const TT_LAST_VALUE: u32 = 12;
-
-pub(crate) const TT_PROTO: u32 = 14;
-
-pub(crate) const TT_UPVAL: u32 = 15;
-
-pub(super) const OP_DUPTABLE: u32 = 0xd7;
+include!(concat!(env!("OUT_DIR"), "/values.rs"));
 
 pub(crate) const LUA_REGISTRYINDEX: i32 = -10000;
 

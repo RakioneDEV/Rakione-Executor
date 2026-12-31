@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_ENV};
 use crate::core::roblox::state::LuaState;
 use crate::core::luau::addrs::{LUA_PCALL_ADDR, LUA_PUSHCCLOSURE_ADDR};
 use crate::core::luau::stack::{arg_closure_ptr, base_slot, lua_arg_string, lua_pushvalue, top_slot};
@@ -59,7 +60,7 @@ extern "C" fn rk_prepare_wrapped(l: usize) -> i32 {
 
 extern "C" fn rk_prepare_hooked(l: usize) -> i32 {
     unsafe {
-        let env = *((running_closure(l) + 16) as *const usize);
+        let env = *((running_closure(l) + CL_ENV) as *const usize);
         let field = match raw_field(env, GUARD_FIELD) {
             Some(g) if g.tt == TT_STRING && !reaches_hook(l, tstring_bytes(g.value)) => ORIGINAL_FIELD,
             _ => HOOK_FIELD,

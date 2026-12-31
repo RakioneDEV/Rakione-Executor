@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{ACTOR_NODE_ACTOR, ACTOR_NODE_VM, ACTOR_POOL_SIZE, ACTOR_VM_PARALLEL, ACTOR_VM_STATE, CONTEXT_ACTOR_POOLS, CONTEXT_PHASE, CONTEXT_VM_ASSIGNER, PHASE_PARALLEL, SHARED_ACTOR_VM, SHARED_SCRIPT_CONTEXT, THREAD_EXTRA, THREAD_EXTRA_ACTOR, THREAD_EXTRA_SHARED};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -24,37 +25,37 @@ use crate::functions::instances::lookup::{arg_instance, instance_of};
 use crate::functions::scripts::running::push_weak_instance;
 
 fn decode_state(vm: usize) -> Option<usize> {
-    let key = (vm + 528) as u32;
-    let words = sig_rd(vm + 528)?;
+    let key = (vm + ACTOR_VM_STATE) as u32;
+    let words = sig_rd(vm + ACTOR_VM_STATE)?;
     let low = (words as u32).wrapping_sub(key);
     let high = ((words >> 32) as u32).wrapping_sub(key);
     Some(low as usize | (high as usize) << 32)
 }
 
-const EXTRA_ACTOR: usize = 0x90;
+const EXTRA_ACTOR: usize = THREAD_EXTRA_ACTOR;
 
 unsafe fn extra(thread: usize) -> Option<usize> {
-    sig_rd(thread + 0x60).filter(|&e| e != 0)
+    sig_rd(thread + THREAD_EXTRA).filter(|&e| e != 0)
 }
 
 unsafe fn script_context(l: usize) -> Option<usize> {
-    let shared = sig_rd(extra(l)? + 0x18)?;
-    sig_rd(shared + 0x28)
+    let shared = sig_rd(extra(l)? + THREAD_EXTRA_SHARED)?;
+    sig_rd(shared + SHARED_SCRIPT_CONTEXT)
 }
 
 unsafe fn parallel_phase(context: usize) -> bool {
-    sig_rd(context + 248).filter(|&p| p != 0).and_then(|p| sig_rd(p + 1365)).is_some_and(|b| b as u8 != 0)
+    sig_rd(context + CONTEXT_PHASE).filter(|&p| p != 0).and_then(|p| sig_rd(p + PHASE_PARALLEL)).is_some_and(|b| b as u8 != 0)
 }
 
 unsafe fn actor_vms(context: usize) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     for pool in 0..2 {
-        let mut node = sig_rd(context + 504 + 72 * pool).unwrap_or(0);
+        let mut node = sig_rd(context + CONTEXT_ACTOR_POOLS + ACTOR_POOL_SIZE * pool).unwrap_or(0);
         for _ in 0..4096 {
             if node == 0 {
                 break;
             }
-            if let (Some(actor), Some(vm)) = (sig_rd(node + 16), sig_rd(node + 24)) {
+            if let (Some(actor), Some(vm)) = (sig_rd(node + ACTOR_NODE_ACTOR), sig_rd(node + ACTOR_NODE_VM)) {
                 found.push((actor, vm));
             }
             node = sig_rd(node).unwrap_or(0);
@@ -73,7 +74,7 @@ unsafe fn vm_of(context: usize, actor: usize) -> Option<usize> {
     }
     let assign: unsafe extern "C" fn(usize, *const u32, *const usize) -> usize = std::mem::transmute(assign);
     let identity = 2u32;
-    Some(assign(context + 384, &identity, &actor)).filter(|&vm| vm != 0)
+    Some(assign(context + CONTEXT_VM_ASSIGNER, &identity, &actor)).filter(|&vm| vm != 0)
 }
 
 unsafe fn set_actor(thread: usize, (object, ctrl): (usize, usize)) {
@@ -213,7 +214,7 @@ unsafe fn push_actor_threads(l: usize) -> Result<(), &'static str> {
     let mut count = 0;
     for state in vms.into_iter().filter_map(|vm| decode_state(vm)).filter(|&s| s != 0) {
         let Some(global) = gc_global(state) else { continue };
-        for (thread, tt) in collect_gc_objects(global, |tt| tt == 9) {
+        for (thread, tt) in collect_gc_objects(global, |tt| tt == u32::from(crate::core::exec::owned::TT_THREAD)) {
             let Some(actor) = actor_of(thread) else { continue };
             if global == here {
                 lua_push_raw(l, RawValue { value: thread, extra: 0, tt });
@@ -239,7 +240,7 @@ pub(crate) extern "C" fn rk_getactorthreads(l: usize) -> i32 {
 
 unsafe fn arg_thread(l: usize, n: i32) -> Option<usize> {
     let tv = lua_index2addr(l, n);
-    (tv != 0 && read_value(tv).tt == 9).then(|| read_value(tv).value)
+    (tv != 0 && read_value(tv).tt == u32::from(crate::core::exec::owned::TT_THREAD)).then(|| read_value(tv).value)
 }
 
 pub(crate) extern "C" fn rk_getactorfromthread(l: usize) -> i32 {
@@ -264,7 +265,7 @@ pub(crate) extern "C" fn rk_runonthread(l: usize) -> i32 {
         let (Some(from), Some(to)) = (gc_global(l), gc_global(state)) else {
             return lua_raise(l, "runonthread: VM primitives unresolved");
         };
-        if proxied.is_some() && !collect_gc_objects(to, |tt| tt == 9).iter().any(|&(t, _)| t == parent) {
+        if proxied.is_some() && !collect_gc_objects(to, |tt| tt == u32::from(crate::core::exec::owned::TT_THREAD)).iter().any(|&(t, _)| t == parent) {
             return lua_raise(l, "runonthread: the thread is gone");
         }
         let _from = GcPause::new(from);
@@ -279,9 +280,9 @@ pub(crate) extern "C" fn rk_runonthread(l: usize) -> i32 {
 pub(crate) extern "C" fn rk_isparallel(l: usize) -> i32 {
     unsafe {
         let actor_vm = extra(l)
-            .and_then(|e| sig_rd(e + 0x18))
-            .and_then(|shared| sig_rd(shared + 0x30))
-            .and_then(|vm| sig_rd(vm + 552))
+            .and_then(|e| sig_rd(e + THREAD_EXTRA_SHARED))
+            .and_then(|shared| sig_rd(shared + SHARED_ACTOR_VM))
+            .and_then(|vm| sig_rd(vm + ACTOR_VM_PARALLEL))
             .is_some_and(|flag| flag as u8 == 1);
         lua_push_bool(l, actor_vm && script_context(l).is_some_and(|c| parallel_phase(c)));
     }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_ENV, CL_IS_C};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -205,7 +206,7 @@ pub(crate) unsafe fn name_closure(l: usize, c: usize, name: &str) {
 pub(crate) extern "C" fn rk_name(l: usize) -> i32 {
     unsafe {
         let c = arg_closure_ptr(l, 1);
-        if c != 0 && *((c + 3) as *const u8) != 0 {
+        if c != 0 && *((c + CL_IS_C) as *const u8) != 0 {
             if let Some(name) = lua_arg_string(l, 1) {
                 name_closure(l, c, &name);
             }
@@ -259,8 +260,8 @@ pub(super) extern "C" fn rk_getfenv(l: usize) -> i32 {
             }
             closure
         };
-        let env = if closure != 0 && *((closure + 3) as *const u8) == 0 {
-            *((closure + 16) as *const usize)
+        let env = if closure != 0 && *((closure + CL_IS_C) as *const u8) == 0 {
+            *((closure + CL_ENV) as *const usize)
         } else {
             (*(l as *const LuaState)).gt as usize
         };
@@ -309,8 +310,8 @@ unsafe fn game_shared_tables(l: usize) -> Option<[RawValue; 2]> {
         if found.is_some() || u32::from(tt) != TT_FUNCTION || is_dead(global, addr) {
             return;
         }
-        let env = *((addr + 16) as *const usize);
-        if *((addr + 3) as *const u8) != 0 || is_preload_closure(addr) || env == 0 || env == ours || is_executor_closure(addr) {
+        let env = *((addr + CL_ENV) as *const usize);
+        if *((addr + CL_IS_C) as *const u8) != 0 || is_preload_closure(addr) || env == 0 || env == ours || is_executor_closure(addr) {
             return;
         }
         let table = |name: &[u8]| raw_field(env, name).filter(|v| v.tt == TT_TABLE);

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{BYTECODE_BODY, BYTECODE_IS_VIEW, BYTECODE_LONG_DATA, BYTECODE_LONG_LENGTH, BYTECODE_SHORT_DATA, BYTECODE_STRING, CL_ENV, MODULE_EMBEDDED_BYTECODE, SCRIPT_EMBEDDED_BYTECODE, SCRIPT_REMOTE_BYTECODE, SCRIPT_REMOTE_KIND, SCRIPT_SOURCE_KIND, SCRIPT_SOURCE_LENGTH, SCRIPT_SOURCE_TEXT, VIEW_DATA, VIEW_LENGTH};
 use crate::core::exec::blob::{FULL_PROTO_CAPS, grant_proto_caps};
 use crate::core::logging::log;
 use crate::core::luau::addrs::{LUAU_LOAD_ADDR, ZSTD_DECOMPRESS_ADDR};
@@ -14,31 +15,31 @@ use crate::functions::crypt::api::hash_hex;
 use crate::functions::instances::lookup::arg_instance;
 
 fn stored_bytecode(object: usize, is_module: bool) -> Option<Vec<u8>> {
-    let embedded = match sig_rd(object + 0xe8)? & 0xf {
+    let embedded = match sig_rd(object + SCRIPT_SOURCE_KIND)? & 0xf {
         2 => true,
         0 => {
-            let head = sig_rd(object + 0xf0)? & 0xff;
-            if head & 1 != 0 { sig_rd(object + 0xf8)? == 0 } else { head == 0 }
+            let head = sig_rd(object + SCRIPT_SOURCE_TEXT)? & 0xff;
+            if head & 1 != 0 { sig_rd(object + SCRIPT_SOURCE_LENGTH)? == 0 } else { head == 0 }
         }
         _ => false,
     };
     let pair = if embedded {
-        object + if is_module { 0x108 } else { 0x160 }
-    } else if sig_rd(object + 0xd0)? as u32 == 1 {
-        object + 0xa0
+        object + if is_module { MODULE_EMBEDDED_BYTECODE } else { SCRIPT_EMBEDDED_BYTECODE }
+    } else if sig_rd(object + SCRIPT_REMOTE_KIND)? as u32 == 1 {
+        object + SCRIPT_REMOTE_BYTECODE
     } else {
         return None;
     };
-    let s = sig_rd(pair + 8)?;
-    let (data, len) = if sig_rd(s + 0x10)? as u32 != 0 {
-        let view = sig_rd(s + 0x18)?;
-        (sig_rd(view + 0x10)?, sig_rd(view + 0x18)?)
+    let s = sig_rd(pair + BYTECODE_STRING)?;
+    let (data, len) = if sig_rd(s + BYTECODE_IS_VIEW)? as u32 != 0 {
+        let view = sig_rd(s + BYTECODE_BODY)?;
+        (sig_rd(view + VIEW_DATA)?, sig_rd(view + VIEW_LENGTH)?)
     } else {
-        let head = sig_rd(s + 0x18)? & 0xff;
+        let head = sig_rd(s + BYTECODE_BODY)? & 0xff;
         if head & 1 != 0 {
-            (sig_rd(s + 0x28)?, sig_rd(s + 0x20)?)
+            (sig_rd(s + BYTECODE_LONG_DATA)?, sig_rd(s + BYTECODE_LONG_LENGTH)?)
         } else {
-            (s + 0x19, head >> 1)
+            (s + BYTECODE_SHORT_DATA, head >> 1)
         }
     };
     if len == 0 {
@@ -194,7 +195,7 @@ pub(crate) extern "C" fn rk_scriptclosure(l: usize) -> i32 {
         grant_proto_caps(l, &FULL_PROTO_CAPS);
         let closure = read_value(*top_slot(l) - 16);
         if closure.tt == TT_FUNCTION {
-            *((closure.value + 16) as *mut usize) = env;
+            *((closure.value + CL_ENV) as *mut usize) = env;
             gc_barrier(l, closure.value, RawValue { value: env, extra: 0, tt: TT_TABLE });
         }
     }

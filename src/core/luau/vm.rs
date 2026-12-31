@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{USERDATA_HEAD};
 use std::ffi::CStr;
 use std::sync::atomic::Ordering::Relaxed;
 use crate::core::luau::addrs::{
@@ -142,7 +143,7 @@ pub(crate) unsafe fn get_field(l: usize, idx: i32, name: &CStr) -> Option<i32> {
                 }
                 *((obj.value + T_METATABLE) as *const usize)
             }
-            TT_USERDATA => *((obj.value + 8) as *const usize),
+            TT_USERDATA => *((obj.value + USERDATA_HEAD) as *const usize),
             _ => return None,
         };
         let Some(index) = (mt != 0).then(|| raw_field(mt, b"__index")).flatten() else {

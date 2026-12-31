@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{UPVAL_VALUE};
+use crate::core::luau::offsets::{TSTRING_DATA, TSTRING_LEN};
 use crate::core::roblox::state::LuaState;
 use crate::core::luau::addrs::LUAC_BARRIERF_ADDR;
 use crate::core::luau::heap::is_preload_closure;
@@ -47,8 +49,8 @@ pub(crate) fn raw_equal(a: RawValue, b: RawValue) -> bool {
 }
 
 pub(crate) unsafe fn tstring_bytes<'a>(ts: usize) -> &'a [u8] {
-    let len = *((ts + 0x14) as *const u32) as usize;
-    std::slice::from_raw_parts((ts + 0x18) as *const u8, len)
+    let len = *((ts + TSTRING_LEN) as *const u32) as usize;
+    std::slice::from_raw_parts((ts + TSTRING_DATA) as *const u8, len)
 }
 
 pub(crate) unsafe fn thread_barrier(l: usize) {
@@ -140,9 +142,9 @@ pub(crate) unsafe fn table_entries(t: usize) -> Vec<(RawValue, RawValue)> {
 }
 
 pub(crate) unsafe fn upvalue_value(c: usize, i: usize) -> RawValue {
-    let mut v = read_value(c + 32 + 16 * i);
+    let mut v = read_value(c + size_of::<crate::core::roblox::state::LClosure>() + 16 * i);
     if v.tt == TT_UPVAL {
-        v = read_value(*((v.value + 8) as *const usize));
+        v = read_value(*((v.value + UPVAL_VALUE) as *const usize));
     }
     if v.tt > TT_LAST_VALUE || (v.tt == TT_FUNCTION && is_preload_closure(v.value)) {
         return RAW_NIL;

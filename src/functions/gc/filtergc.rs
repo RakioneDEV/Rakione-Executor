@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C, CL_P};
 use crate::core::exec::owned::TT_THREAD;
 use crate::core::logging::log;
 use crate::core::luau::heap::{collect_gc_objects, gc_global, push_gc_array};
@@ -136,11 +137,11 @@ unsafe fn table_matches(t: usize, f: &TableFilter) -> bool {
 }
 
 unsafe fn function_matches(c: usize, f: &FunctionFilter) -> bool {
-    let is_c = *((c + 3) as *const u8) != 0;
+    let is_c = *((c + CL_IS_C) as *const u8) != 0;
     if f.ignore_executor && is_executor_closure(c) {
         return false;
     }
-    let proto = if is_c { 0 } else { *((c + 24) as *const usize) };
+    let proto = if is_c { 0 } else { *((c + CL_P) as *const usize) };
     if let Some(name) = &f.name {
         if closure_debugname(c).as_deref() != Some(name.as_slice()) {
             return false;

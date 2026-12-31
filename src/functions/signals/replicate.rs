@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{DESCRIPTOR_NAME, EVENT_PARAMETERS, EVENT_PARAMETERS_END, EVENT_PARAMETER_SIZE, EVENT_PARAMETER_TYPE, EVENT_VTABLE_IS_REPLICATED, INSTANCE_CONTROL, INSTANCE_LISTENERS, INSTANCE_VTABLE_RAISE, IS_REPLICATED_BYTES, SIGNAL_CONTROL, SIGNAL_INSTANCE, SIGNAL_USERDATA_EVENT, TYPE_ID, TYPE_ID_FLOAT, TYPE_ID_INT, USERDATA_OBJECT};
 use crate::core::luau::addrs::{LUA_TO_VALUE_ADDR, RAISE_EVENT_ADDR};
 use crate::core::luau::offsets::{TT_STRING, TT_USERDATA};
 use crate::core::luau::peek::{read_bytes, sig_rd, std_string};
@@ -37,21 +38,21 @@ fn i32_payload_fns() -> *const [usize; 3] {
 }
 
 pub(super) fn is_replicated(event: usize) -> Option<bool> {
-    const IS_REPLICATED: [u8; 15] = [0x8b, 0x8f, 0x98, 0, 0, 0, 0x83, 0xf9, 3, 0x0f, 0x95, 0xc0, 0x20, 0xc8, 0xc3];
-    let code = sig_rd(sig_rd(event)? + 0x28)?;
+    const IS_REPLICATED: [u8; IS_REPLICATED_BYTES.len()] = IS_REPLICATED_BYTES;
+    let code = sig_rd(sig_rd(event)? + EVENT_VTABLE_IS_REPLICATED)?;
     Some(read_bytes(code, IS_REPLICATED.len())? == IS_REPLICATED)
 }
 
 pub(super) fn parameters(event: usize) -> Option<(usize, usize)> {
-    let (first, end) = (sig_rd(event + 0x60)?, sig_rd(event + 0x68)?);
+    let (first, end) = (sig_rd(event + EVENT_PARAMETERS)?, sig_rd(event + EVENT_PARAMETERS_END)?);
     let size = end.wrapping_sub(first);
-    (size % 0x70 == 0 && size / 0x70 <= 16).then_some((first, size / 0x70))
+    (size % EVENT_PARAMETER_SIZE == 0 && size / EVENT_PARAMETER_SIZE <= 16).then_some((first, size / EVENT_PARAMETER_SIZE))
 }
 
 unsafe fn replicate_event(l: usize) -> Result<(), String> {
     use std::sync::atomic::Ordering::Relaxed;
-    const INT: u32 = 2;
-    const FLOAT: u32 = 4;
+    const INT: u32 = TYPE_ID_INT;
+    const FLOAT: u32 = TYPE_ID_FLOAT;
 
     let (raise, convert) = (RAISE_EVENT_ADDR.load(Relaxed), LUA_TO_VALUE_ADDR.load(Relaxed));
     if raise == 0 || convert == 0 {
@@ -64,12 +65,12 @@ unsafe fn replicate_event(l: usize) -> Result<(), String> {
     let ud = read_value(tv).value;
     let rd = |a: usize| if a < 0x10000 { None } else { sig_rd(a) };
     let find = || {
-        let signal = rd(ud + 0x10)?;
-        let (event, inst, ctrl) = (rd(signal)?, rd(signal + 0x18)?, rd(signal + 0x20)?);
-        let alive = rd(inst + 0x10)? == ctrl && rd(ctrl + 8)? as isize >= 0;
-        let known = rd(event + 8)? == rd(ud + 0x18)?;
+        let signal = rd(ud + USERDATA_OBJECT)?;
+        let (event, inst, ctrl) = (rd(signal)?, rd(signal + SIGNAL_INSTANCE)?, rd(signal + SIGNAL_CONTROL)?);
+        let alive = rd(inst + INSTANCE_CONTROL)? == ctrl && rd(ctrl + 8)? as isize >= 0;
+        let known = rd(event + DESCRIPTOR_NAME)? == rd(ud + SIGNAL_USERDATA_EVENT)?;
         let replicated = is_replicated(event)?;
-        let same_call = rd(rd(inst)? + 0x20)? == raise;
+        let same_call = rd(rd(inst)? + INSTANCE_VTABLE_RAISE)? == raise;
         (alive && known && replicated && same_call).then_some((event, inst))
     };
     let (event, inst) = find().ok_or("this signal is not replicated to the server")?;
@@ -81,8 +82,8 @@ unsafe fn replicate_event(l: usize) -> Result<(), String> {
 
     let mut values: Vec<EventValue> = Vec::with_capacity(count);
     for i in 0..count {
-        let ty = rd(first + i * 0x70 + 8).ok_or("unreadable parameters")?;
-        let id = rd(ty + 0x30).ok_or("unreadable parameters")? as u32;
+        let ty = rd(first + i * EVENT_PARAMETER_SIZE + EVENT_PARAMETER_TYPE).ok_or("unreadable parameters")?;
+        let id = rd(ty + TYPE_ID).ok_or("unreadable parameters")? as u32;
         let arg = i as i32 + 2;
         let wrong = || format!("invalid argument #{arg} for this signal");
         let mut value = EventValue { ty: 0, fns: std::ptr::null(), payload: [0; 0x40] };
@@ -103,15 +104,15 @@ unsafe fn replicate_event(l: usize) -> Result<(), String> {
             let convert: unsafe extern "C" fn(usize, i32, *mut EventValue, i32) -> bool = std::mem::transmute(convert);
             if !convert(l, arg, &mut value, 1) || value.ty != ty {
                 let name = |ty: usize| {
-                    let name = rd(ty + 8).and_then(std_string).unwrap_or_default();
-                    format!("{} ({})", String::from_utf8_lossy(&name), rd(ty + 0x30).unwrap_or(0) as u32)
+                    let name = rd(ty + DESCRIPTOR_NAME).and_then(std_string).unwrap_or_default();
+                    format!("{} ({})", String::from_utf8_lossy(&name), rd(ty + TYPE_ID).unwrap_or(0) as u32)
                 };
                 return Err(format!("argument #{arg} must be a {}, got a {}", name(ty), name(value.ty)));
             }
         }
         values.push(value);
     }
-    if rd(inst + 0x48).and_then(|listeners| rd(listeners + 8)).unwrap_or(0) == 0 {
+    if rd(inst + INSTANCE_LISTENERS).and_then(|listeners| rd(listeners + 8)).unwrap_or(0) == 0 {
         return Err("this Instance does not exist on the server".into());
     }
     let begin = values.as_ptr() as usize;

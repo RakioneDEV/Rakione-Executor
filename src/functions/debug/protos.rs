@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_ENV, CL_IS_C, CL_P};
 use crate::core::roblox::state::Proto;
 use crate::core::logging::log;
 use crate::core::luau::addrs::{
@@ -39,7 +40,7 @@ unsafe fn load_proto(l: usize, proto: usize) -> bool {
 }
 
 unsafe fn closure_uses_proto(closure: usize, proto: usize) -> bool {
-    let current = *((closure + 24) as *const usize);
+    let current = *((closure + CL_P) as *const usize);
     let mut p = proto;
     for _ in 0..16 {
         if p == 0 || u32::from((*(p as *const Proto)).tt) != TT_PROTO {
@@ -142,7 +143,7 @@ pub(crate) unsafe fn wrap_debug_info(l: usize) {
     }
     let c = arg_closure_ptr(l, -1);
     vm::pop(l, 1);
-    if c == 0 || *((c + 3) as *const u8) == 0 {
+    if c == 0 || *((c + CL_IS_C) as *const u8) == 0 {
         return;
     }
     static ORIGINAL: std::sync::OnceLock<(usize, usize)> = std::sync::OnceLock::new();
@@ -161,7 +162,7 @@ unsafe fn nested_protos(l: usize, c: usize) -> Vec<usize> {
     if proxy_function(l, 1).is_some() {
         return Vec::new();
     }
-    let proto = *((c + 24) as *const *const Proto);
+    let proto = *((c + CL_P) as *const *const Proto);
     if proto.is_null() || u32::from((*proto).tt) != TT_PROTO {
         return Vec::new();
     }
@@ -192,7 +193,7 @@ unsafe fn push_inactive_proto(l: usize, owner: usize, proto: usize) -> bool {
     let copy = clone(l, proto);
     let p = copy as *const Proto;
     *(*p).code = INSN_RETURN_NONE;
-    let env = *((owner + 16) as *const usize);
+    let env = *((owner + CL_ENV) as *const usize);
     let c = new_closure(l, i32::from((*p).nups), env, copy);
     let top = *top_slot(l);
     if !push_proxy(l, RawValue { value: c, extra: 0, tt: TT_FUNCTION }, hash, proto) {
@@ -222,7 +223,7 @@ pub(crate) extern "C" fn rk_debug_getproto(l: usize) -> i32 {
             let mut live: Vec<(usize, u32)> = Vec::new();
             walk_gc_heap(global, |addr, tt| {
                 if u32::from(tt) == TT_FUNCTION
-                    && *((addr + 3) as *const u8) == 0
+                    && *((addr + CL_IS_C) as *const u8) == 0
                     && !is_dead(global, addr)
                     && !is_preload_closure(addr)
                     && closure_uses_proto(addr, proto)

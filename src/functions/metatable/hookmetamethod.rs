@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C};
 use crate::core::logging::log;
 use crate::core::luau::addrs::{LUA_GETMETATABLE_ADDR, LUA_RAWSETFIELD_ADDR};
 use crate::core::luau::offsets::{C_FUNCTION, L_GLOBAL, TT_FUNCTION, T_ARRAY, T_FLAGS, T_TMCACHE};
@@ -120,7 +121,7 @@ pub(crate) extern "C" fn rk_hookmetamethod(l: usize) -> i32 {
         }
         let c = hook.value;
         let ours = [rakione_namecall_hook as *const () as usize, rakione_index_hook as *const () as usize];
-        let internal = *((c + 3) as *const u8) != 0 && ours.contains(&*((c + C_FUNCTION) as *const usize));
+        let internal = *((c + CL_IS_C) as *const u8) != 0 && ours.contains(&*((c + C_FUNCTION) as *const usize));
         if !internal {
             disable_direct_access(l, mt, name.to_bytes());
         }

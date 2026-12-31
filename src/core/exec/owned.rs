@@ -25,7 +25,7 @@ const OWNED_HARD_MAX: usize = 4096;
 
 const OWNED_HARD_LOW: usize = 3072;
 
-pub(crate) const TT_THREAD: u8 = 9;
+pub(crate) const TT_THREAD: u8 = crate::core::luau::offsets::TT_THREAD as u8;
 
 pub(crate) fn own_thread(t: usize) {
     if t == 0 {

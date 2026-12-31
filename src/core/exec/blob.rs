@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C, CL_P};
 use crate::core::diagnostics::dumps::tag_name;
 use crate::core::exec::owned::own_thread;
 use crate::core::exec::stop;
@@ -19,10 +20,10 @@ pub(crate) static FULL_PROTO_CAPS: u64 = u64::MAX;
 
 pub(crate) unsafe fn grant_proto_caps(l: usize, caps: &'static u64) {
     let tv = read_value(*top_slot(l) - 16);
-    if tv.tt != TT_FUNCTION || *((tv.value + 3) as *const u8) != 0 {
+    if tv.tt != TT_FUNCTION || *((tv.value + CL_IS_C) as *const u8) != 0 {
         return;
     }
-    let mut pending = vec![*((tv.value + 24) as *const *mut crate::core::roblox::state::Proto)];
+    let mut pending = vec![*((tv.value + CL_P) as *const *mut crate::core::roblox::state::Proto)];
     while let Some(proto) = pending.pop() {
         if proto.is_null() || u32::from((*proto).tt) != TT_PROTO {
             continue;

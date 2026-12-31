@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_P};
 use crate::core::luau::addrs::{LUAC_BARRIERF_ADDR, LUA_CREATETABLE_ADDR};
 use crate::core::luau::heap::{is_preload_closure, proto_templates};
 use crate::core::luau::offsets::{P_K, P_SIZEK, TT_CLASS, TT_FUNCTION, TT_LAST_VALUE, TT_TABLE};
@@ -11,7 +12,7 @@ use crate::core::luau::values::{
 use crate::functions::debug::upvalues::debug_lclosure;
 
 unsafe fn closure_constants(c: usize) -> (usize, usize, usize) {
-    let proto = *((c + 24) as *const usize);
+    let proto = *((c + CL_P) as *const usize);
     if proto == 0 {
         return (0, 0, 0);
     }

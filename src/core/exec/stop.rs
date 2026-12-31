@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C, CL_P};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use crate::core::luau::offsets::TT_FUNCTION;
@@ -41,10 +42,10 @@ unsafe fn stopped_function(slot: usize) -> bool {
         return false;
     }
     let closure = *(slot as *const usize);
-    if *((closure + 3) as *const u8) != 0 {
+    if *((closure + CL_IS_C) as *const u8) != 0 {
         return false;
     }
-    let proto = *((closure + 24) as *const *const Proto);
+    let proto = *((closure + CL_P) as *const *const Proto);
     !proto.is_null() && is_stopped((*proto).userdata as usize)
 }
 
@@ -56,7 +57,7 @@ pub(crate) unsafe fn refuse_resume(l: usize, nargs: i32) -> Option<i32> {
     }
     let state = l as *const LuaState;
     let (ci, base_ci) = ((*state).ci as usize, (*state).base_ci as usize);
-    match *((l + 3) as *const u8) as i32 {
+    match *((l + CL_IS_C) as *const u8) as i32 {
         OK if ci == base_ci && nargs >= 0 => {
             let function = (*top_slot(l)).wrapping_sub((nargs as usize + 1) * 16);
             stopped_function(function).then(|| {

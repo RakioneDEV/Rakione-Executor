@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C, CL_P, P_SOURCE};
+use crate::core::luau::offsets::{TSTRING_DATA, TSTRING_LEN};
 use crate::core::luau::addrs::{LUA_CREATETABLE_ADDR, LUA_RAWSETFIELD_ADDR};
 use crate::core::luau::offsets::{CL_NUPS, P_IS_VARARG, P_NUMPARAMS, TT_FUNCTION};
 use crate::core::luau::peek::{read_bytes, sig_rd};
@@ -17,7 +19,7 @@ pub(crate) unsafe fn closure_debugname(c: usize) -> Option<Vec<u8>> {
     if len > 4096 {
         return None;
     }
-    read_bytes(ts + 0x18, len)
+    read_bytes(ts + TSTRING_DATA, len)
 }
 
 pub(crate) extern "C" fn rk_debug_getinfo(l: usize) -> i32 {
@@ -49,10 +51,10 @@ pub(crate) extern "C" fn rk_debug_getinfo(l: usize) -> i32 {
             lua_push_nil(l);
             return 1;
         }
-        let is_c = *((c + 3) as *const u8) != 0;
+        let is_c = *((c + CL_IS_C) as *const u8) != 0;
         let nups = if strict() && is_wrapper(c) { 0.0 } else { *((c + CL_NUPS) as *const u8) as f64 };
         let (numparams, is_vararg) = if !is_c && c != 0 {
-            let proto = *((c + 24) as *const usize);
+            let proto = *((c + CL_P) as *const usize);
             if proto != 0 {
                 (
                     *((proto + P_NUMPARAMS) as *const u8) as f64,
@@ -68,11 +70,11 @@ pub(crate) extern "C" fn rk_debug_getinfo(l: usize) -> i32 {
         lua_push_string(l, if is_c { b"C" } else { b"Lua" });
         setfield(l, -2, b"what\0".as_ptr().cast());
         if !is_c && c != 0 {
-            let proto = *((c + 24) as *const usize);
-            let ts = if proto != 0 { *((proto + 8) as *const usize) } else { 0 };
+            let proto = *((c + CL_P) as *const usize);
+            let ts = if proto != 0 { *((proto + P_SOURCE) as *const usize) } else { 0 };
             if ts != 0 {
-                let len = *((ts + 0x14) as *const u32) as usize;
-                let bytes = std::slice::from_raw_parts((ts + 0x18) as *const u8, len);
+                let len = *((ts + TSTRING_LEN) as *const u32) as usize;
+                let bytes = std::slice::from_raw_parts((ts + TSTRING_DATA) as *const u8, len);
                 lua_push_string(l, bytes);
                 setfield(l, -2, b"source\0".as_ptr().cast());
                 lua_push_string(l, bytes);
@@ -112,7 +114,7 @@ pub(crate) extern "C" fn rk_debug_setinfo(l: usize) -> i32 {
     use crate::core::luau::values::{gc_barrier, raw_field};
     unsafe {
         let function = arg_closure_ptr(l, 1);
-        if function == 0 || *((function + 3) as *const u8) != 0 {
+        if function == 0 || *((function + CL_IS_C) as *const u8) != 0 {
             return lua_raise(l, "invalid argument #1 to 'setinfo' (Luau function expected)");
         }
         let info = table_ptr(l, 2);
@@ -120,7 +122,7 @@ pub(crate) extern "C" fn rk_debug_setinfo(l: usize) -> i32 {
             return lua_raise(l, "invalid argument #2 to 'setinfo' (table expected)");
         }
         if let Some(name) = raw_field(info, b"name").filter(|v| v.tt == TT_STRING) {
-            let proto = *((function + 24) as *const usize);
+            let proto = *((function + CL_P) as *const usize);
             *((proto + P_DEBUGNAME) as *mut usize) = name.value;
             gc_barrier(l, proto, name);
         }

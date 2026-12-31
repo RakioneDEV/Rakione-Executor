@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C, TT_FUNCTION, TT_STRING, TT_TABLE};
+use crate::core::luau::offsets::{TSTRING_DATA, TSTRING_LEN};
 use crate::core::roblox::state::LuaState;
 use crate::core::luau::addrs::{INDEX2ADDR_ADDR, LUA_PUSHLSTRING_ADDR, LUA_RAWSETI_ADDR};
 use crate::core::luau::types::{Index2AddrFn, PushLStringFn};
@@ -22,7 +24,7 @@ pub(crate) unsafe fn read_error_string(l: usize) -> Option<String> {
     let tstring = *(tv as *const usize);
     let len = (*(tstring as *const u32).add(5)) as usize;
     let len = len.min(2000);
-    let chars = std::slice::from_raw_parts((tstring + 0x18) as *const u8, len);
+    let chars = std::slice::from_raw_parts((tstring + TSTRING_DATA) as *const u8, len);
     Some(String::from_utf8_lossy(chars).into_owned())
 }
 
@@ -33,15 +35,15 @@ pub(crate) unsafe fn lua_arg_string(l: usize, i: usize) -> Option<String> {
     if slot + 16 > top {
         return None;
     }
-    if *((slot + 12) as *const u32) != 5 {
+    if *((slot + 12) as *const u32) != TT_STRING {
         return None;
     }
     let ts = *(slot as *const usize);
     if ts == 0 {
         return None;
     }
-    let len = (*((ts + 0x14) as *const u32)) as usize;
-    let bytes = std::slice::from_raw_parts((ts + 0x18) as *const u8, len);
+    let len = (*((ts + TSTRING_LEN) as *const u32)) as usize;
+    let bytes = std::slice::from_raw_parts((ts + TSTRING_DATA) as *const u8, len);
     Some(String::from_utf8_lossy(bytes).into_owned())
 }
 
@@ -83,15 +85,15 @@ pub(crate) unsafe fn lua_arg_bytes(l: usize, i: usize) -> Option<Vec<u8>> {
     let base = *base_slot(l);
     let top = *top_slot(l);
     let slot = base + i * 16;
-    if slot + 16 > top || *((slot + 12) as *const u32) != 5 {
+    if slot + 16 > top || *((slot + 12) as *const u32) != TT_STRING {
         return None;
     }
     let ts = *(slot as *const usize);
     if ts == 0 {
         return None;
     }
-    let len = (*((ts + 0x14) as *const u32)) as usize;
-    Some(std::slice::from_raw_parts((ts + 0x18) as *const u8, len).to_vec())
+    let len = (*((ts + TSTRING_LEN) as *const u32)) as usize;
+    Some(std::slice::from_raw_parts((ts + TSTRING_DATA) as *const u8, len).to_vec())
 }
 
 pub(crate) unsafe fn lua_index2addr(l: usize, idx: i32) -> usize {
@@ -164,7 +166,7 @@ pub(crate) unsafe fn lua_arg_u32(l: usize, idx: i32) -> Option<u32> {
 
 pub(crate) unsafe fn table_ptr(l: usize, idx: i32) -> usize {
     let tv = lua_index2addr(l, idx);
-    if tv != 0 && *((tv + 12) as *const u32) == 6 {
+    if tv != 0 && *((tv + 12) as *const u32) == TT_TABLE {
         *(tv as *const usize)
     } else {
         0
@@ -173,7 +175,7 @@ pub(crate) unsafe fn table_ptr(l: usize, idx: i32) -> usize {
 
 pub(crate) unsafe fn arg_closure_ptr(l: usize, n1: i32) -> usize {
     let tv = lua_index2addr(l, n1);
-    if tv != 0 && *((tv + 12) as *const u32) == 7 {
+    if tv != 0 && *((tv + 12) as *const u32) == TT_FUNCTION {
         *(tv as *const usize)
     } else {
         0
@@ -182,7 +184,7 @@ pub(crate) unsafe fn arg_closure_ptr(l: usize, n1: i32) -> usize {
 
 pub(crate) unsafe fn arg_lclosure_ptr(l: usize, n1: i32) -> usize {
     let c = arg_closure_ptr(l, n1);
-    if c != 0 && *((c + 3) as *const u8) == 0 {
+    if c != 0 && *((c + CL_IS_C) as *const u8) == 0 {
         c
     } else {
         0

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{DESCRIPTOR_NAME, EVENT_PARAMETER_SIZE, EVENT_PARAMETER_TYPE, SIGNAL_USERDATA_EVENT, USERDATA_OBJECT};
 use crate::core::luau::addrs::LUA_CREATETABLE_ADDR;
 use crate::core::luau::offsets::TT_USERDATA;
 use crate::core::luau::peek::{sig_rd, std_string};
@@ -14,8 +15,8 @@ unsafe fn descriptor(l: usize) -> Option<usize> {
         return None;
     }
     let ud = read_value(tv).value;
-    let event = sig_rd(sig_rd(ud + 0x10)?)?;
-    (sig_rd(event + 8)? == sig_rd(ud + 0x18)?).then_some(event)
+    let event = sig_rd(sig_rd(ud + USERDATA_OBJECT)?)?;
+    (sig_rd(event + DESCRIPTOR_NAME)? == sig_rd(ud + SIGNAL_USERDATA_EVENT)?).then_some(event)
 }
 
 fn name_at(address: usize) -> Option<Vec<u8>> {
@@ -32,8 +33,8 @@ pub(crate) extern "C" fn rk_signal_parameters(l: usize) -> i32 {
         let mut types = Vec::with_capacity(count);
         let mut names = Vec::with_capacity(count);
         for i in 0..count {
-            let entry = first + i * 0x70;
-            let (Some(kind), Some(name)) = (sig_rd(entry + 8).and_then(|ty| name_at(ty + 8)), name_at(entry)) else {
+            let entry = first + i * EVENT_PARAMETER_SIZE;
+            let (Some(kind), Some(name)) = (sig_rd(entry + EVENT_PARAMETER_TYPE).and_then(|ty| name_at(ty + DESCRIPTOR_NAME)), name_at(entry)) else {
                 return lua_raise(l, "getsignalarguments: unreadable parameters");
             };
             types.push(kind);

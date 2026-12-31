@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{LIVE_REF_REFS, LIVE_REF_THREAD, SIGNAL_CONNECTION_CONTROL, SIGNAL_CONNECTION_HEADER, SIGNAL_HEADER_FIRST, SIGNAL_HEADER_MAGIC, SIGNAL_MAGIC, SIGNAL_NODE_NEXT, SIGNAL_NODE_SLOT, SIGNAL_SLOT_LIVE_REF, SIGNAL_USERDATA_CONTROL, USERDATA_OBJECT, WAIT_SLOT_LIVE_REF, WAIT_SLOT_VTABLE_EXECUTE};
+use crate::core::luau::offsets::{SIGNAL_SLOT_FIRED, SIGNAL_SLOT_ONCE};
 use crate::core::exec::owned::TT_THREAD;
 use crate::core::luau::addrs::{SIGNAL_DISCONNECT_ADDR, WAIT_SLOT_EXECUTE_ADDR};
 use crate::core::luau::heap::gc_global;
@@ -20,9 +22,9 @@ pub(super) struct SignalSlot {
     pub(super) handler: Handler,
 }
 
-pub(super) const SLOT_ONCE: usize = 0xb5;
+pub(super) const SLOT_ONCE: usize = SIGNAL_SLOT_ONCE;
 
-pub(super) const SLOT_FIRED: usize = 0xb6;
+pub(super) const SLOT_FIRED: usize = SIGNAL_SLOT_FIRED;
 
 pub(super) const ONCE_DISABLED: u8 = 2;
 
@@ -30,10 +32,10 @@ impl SignalSlot {
     pub(super) fn id(&self) -> String {
         let live = match self.handler {
             Handler::Engine => None,
-            Handler::Wait(_) => sig_rd(self.slot + 0x38),
-            _ => sig_rd(self.slot + 0x68),
+            Handler::Wait(_) => sig_rd(self.slot + WAIT_SLOT_LIVE_REF),
+            _ => sig_rd(self.slot + SIGNAL_SLOT_LIVE_REF),
         };
-        let refs = live.filter(|live| *live >= 0x10000).and_then(|live| sig_rd(live + 0x30)).unwrap_or(0);
+        let refs = live.filter(|live| *live >= 0x10000).and_then(|live| sig_rd(live + LIVE_REF_REFS)).unwrap_or(0);
         format!("{:x}:{:x}:{refs:x}", self.node, self.slot)
     }
 
@@ -54,16 +56,16 @@ impl SignalSlot {
 
 unsafe fn waiting_thread(slot: usize, global: usize, registry: usize) -> Option<usize> {
     let rd = |a: usize| if a < 0x10000 { None } else { sig_rd(a) };
-    let live = rd(slot + 0x38)?;
-    if rd(live)? != live || rd(rd(live + 0x28)? + L_GLOBAL)? != global {
+    let live = rd(slot + WAIT_SLOT_LIVE_REF)?;
+    if rd(live)? != live || rd(rd(live + LIVE_REF_THREAD)? + L_GLOBAL)? != global {
         return None;
     }
-    let refs = rd(live + 0x30)?;
+    let refs = rd(live + LIVE_REF_REFS)?;
     let thread = |r: usize| raw_index(registry, r).filter(|v| v.tt == u32::from(TT_THREAD)).map(|v| v.value);
     thread(refs & 0xffff_ffff).or_else(|| thread(refs >> 32))
 }
 
-const SLOT_EXECUTE: usize = 4;
+const SLOT_EXECUTE: usize = WAIT_SLOT_VTABLE_EXECUTE;
 
 extern "C" fn ignore_event() {}
 
@@ -115,7 +117,7 @@ pub(crate) unsafe fn live_lua_ref(live: usize, global: usize, registry: usize) -
     if rd(live)? != live {
         return None;
     }
-    let thread = rd(live + 0x28)?;
+    let thread = rd(live + LIVE_REF_THREAD)?;
     if u32::from((rd(thread)? >> 8) as u8) != u32::from(TT_THREAD) {
         return None;
     }
@@ -124,7 +126,7 @@ pub(crate) unsafe fn live_lua_ref(live: usize, global: usize, registry: usize) -
     if registry == 0 {
         return Some(Handler::Foreign(None));
     }
-    let refs = rd(live + 0x30)?;
+    let refs = rd(live + LIVE_REF_REFS)?;
     let get = |r: usize| raw_index(registry, r).unwrap_or(RAW_NIL);
     let (a, b) = (get(refs & 0xffff_ffff), get(refs >> 32));
     let (function, thread) = if a.tt == TT_FUNCTION { (a, b) } else { (b, a) };
@@ -138,11 +140,11 @@ pub(crate) unsafe fn live_lua_ref(live: usize, global: usize, registry: usize) -
 
 pub(super) unsafe fn foreign_waiting_thread(slot: usize, global: usize) -> Option<usize> {
     let rd = |a: usize| if a < 0x10000 { None } else { sig_rd(a) };
-    let owner = rd(rd(rd(slot + 0x38)? + 0x28)? + L_GLOBAL)?;
+    let owner = rd(rd(rd(slot + WAIT_SLOT_LIVE_REF)? + LIVE_REF_THREAD)? + L_GLOBAL)?;
     if owner == global {
         return None;
     }
-    let registry = table_ptr(rd(rd(slot + 0x38)? + 0x28)?, LUA_REGISTRYINDEX);
+    let registry = table_ptr(rd(rd(slot + WAIT_SLOT_LIVE_REF)? + LIVE_REF_THREAD)?, LUA_REGISTRYINDEX);
     if registry == 0 {
         return None;
     }
@@ -156,10 +158,10 @@ pub(super) unsafe fn signal_slots(l: usize) -> Option<Vec<SignalSlot>> {
     }
     let ud = read_value(tv).value;
     let rd = |a: usize| if a < 0x10000 { None } else { sig_rd(a) };
-    let own = rd(ud + 0x10).filter(|&n| n != 0)?;
-    let ctrl = rd(own + 0x38).filter(|&c| c != 0)?;
-    let header = rd(own + 0x20)?;
-    if rd(ud + 0x20)? != ctrl || rd(header + 0x10)? as u32 != 0x7fff_ffff {
+    let own = rd(ud + USERDATA_OBJECT).filter(|&n| n != 0)?;
+    let ctrl = rd(own + SIGNAL_CONNECTION_CONTROL).filter(|&c| c != 0)?;
+    let header = rd(own + SIGNAL_CONNECTION_HEADER)?;
+    if rd(ud + SIGNAL_USERDATA_CONTROL)? != ctrl || rd(header + SIGNAL_HEADER_MAGIC)? as u32 != SIGNAL_MAGIC as u32 {
         return None;
     }
     let global = gc_global(l)? as usize;
@@ -167,16 +169,16 @@ pub(super) unsafe fn signal_slots(l: usize) -> Option<Vec<SignalSlot>> {
     if registry == 0 {
         return None;
     }
-    let handler = |slot: usize| live_lua_ref(rd(slot + 0x68)?, global, registry);
+    let handler = |slot: usize| live_lua_ref(rd(slot + SIGNAL_SLOT_LIVE_REF)?, global, registry);
     let mut slots = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut node = rd(header + 8)?;
+    let mut node = rd(header + SIGNAL_HEADER_FIRST)?;
     while node >= 0x10000 && seen.insert(node) {
-        if let Some(slot) = rd(node + 0x30).filter(|&s| node != own && s != 0) {
+        if let Some(slot) = rd(node + SIGNAL_NODE_SLOT).filter(|&s| node != own && s != 0) {
             let other = || if is_wait_slot(slot) { Handler::Wait(waiting_thread(slot, global, registry)) } else { Handler::Engine };
             slots.push(SignalSlot { node, slot, handler: handler(slot).unwrap_or_else(other) });
         }
-        node = rd(node + 0x10).unwrap_or(0);
+        node = rd(node + SIGNAL_NODE_NEXT).unwrap_or(0);
     }
     Some(slots)
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{IDENTITY_CAPABILITIES, SCRIPT_BASE_CAPABILITIES, SEC_CTX_CAPS, SEC_CTX_RESOLVER};
 use crate::core::exec::owned::{is_owned, own_thread};
 use crate::core::hooks::rearm::SEC_CTX_OWNER_L_OFF;
 use crate::core::logging::RateLimit;
@@ -6,30 +7,15 @@ use crate::core::luau::offsets::{L_EXTRA, X_CAPS, X_IDENTITY};
 use crate::core::luau::peek::sig_rd;
 use crate::core::luau::sec_ctx::current_sec_ctx;
 
-const IDENTITY_CAPS: [usize; 13] = [
-    0x2000000000000003,
-    0x0000000000000000,
-    0x300000000000000b,
-    0x2000000000000003,
-    0x2000000000000001,
-    0x700000000000000b,
-    0x200000000000003f,
-    0x200000000000003f,
-    0x000000000000000c,
-    0x6000000000000003,
-    0x2000000000000000,
-    0x1000000000000000,
-    0x000000000000000c,
-];
 
-const SCRIPT_BASE_CAPS: usize = 0x003f_ffff_ffff_ff00;
+const SCRIPT_BASE_CAPS: usize = SCRIPT_BASE_CAPABILITIES;
 
 pub(crate) const EXEC_THREAD_BIT: usize = 1 << 63;
 
 pub(crate) const EXEC_IDENTITY: u32 = 8;
 
 pub(crate) fn identity_caps(id: u32, exec: bool) -> usize {
-    let engine = (id as usize).checked_sub(1).and_then(|i| IDENTITY_CAPS.get(i)).copied().unwrap_or(0) | SCRIPT_BASE_CAPS;
+    let engine = (id as usize).checked_sub(1).and_then(|i| IDENTITY_CAPABILITIES.get(i)).copied().unwrap_or(0) | SCRIPT_BASE_CAPS;
     match (exec, id) {
         (true, EXEC_IDENTITY) => usize::MAX,
         (true, _) => engine | EXEC_THREAD_BIT,
@@ -63,7 +49,7 @@ pub(super) unsafe fn write_identity(l: usize, ctx_id: u32, base_id: u32, caps: u
     *((extra + X_IDENTITY) as *mut u32) = base_id;
     *(ctx as *mut u32) = ctx_id;
     *((ctx + SEC_CTX_OWNER_L_OFF) as *mut usize) = l;
-    *((ctx + 40) as *mut usize) = caps;
-    *((ctx + 48) as *mut usize) = 0;
+    *((ctx + SEC_CTX_CAPS) as *mut usize) = caps;
+    *((ctx + SEC_CTX_RESOLVER) as *mut usize) = 0;
     true
 }

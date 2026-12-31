@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{SEC_CTX_CAPS, SEC_CTX_RESOLVER};
 use crate::core::exec::owned::{maybe_prune, own_thread};
 use crate::core::logging::{RateLimit, log};
 use crate::core::luau::offsets::{L_EXTRA, X_CAPS, X_IDENTITY};
@@ -25,8 +26,8 @@ pub(crate) extern "C" fn rk_capsnap(l: usize) -> i32 {
             log!(&format!("capsnap {label}: ctx=null"));
             return 0;
         }
-        let caps = *((ctx + 40) as *const usize);
-        let resolver = *((ctx + 48) as *const usize);
+        let caps = *((ctx + SEC_CTX_CAPS) as *const usize);
+        let resolver = *((ctx + SEC_CTX_RESOLVER) as *const usize);
         static RL: RateLimit = RateLimit::new();
         RL.log(|| format!("capsnap {label}: ctx={ctx:#x} caps={caps:#x} resolver={resolver:#x}"));
     }
@@ -47,7 +48,7 @@ pub(crate) extern "C" fn rk_elevate(l: usize) -> i32 {
             }
         }
         let old_id = *(ctx as *const u32);
-        let old_caps = *((ctx + 40) as *const usize);
+        let old_caps = *((ctx + SEC_CTX_CAPS) as *const usize);
         let _ = START_IDENTITY.compare_exchange(
             u32::MAX,
             old_id,
@@ -55,7 +56,7 @@ pub(crate) extern "C" fn rk_elevate(l: usize) -> i32 {
             std::sync::atomic::Ordering::Relaxed,
         );
         *(ctx as *mut u32) = EXEC_IDENTITY;
-        *((ctx + 40) as *mut usize) = usize::MAX;
+        *((ctx + SEC_CTX_CAPS) as *mut usize) = usize::MAX;
         let extra = *((l + L_EXTRA) as *const usize);
         if sig_rd(extra + X_CAPS).is_some() {
             *((extra + X_CAPS) as *mut usize) = usize::MAX;
@@ -63,7 +64,7 @@ pub(crate) extern "C" fn rk_elevate(l: usize) -> i32 {
         }
         own_thread(l);
         maybe_prune(l);
-        *((ctx + 48) as *mut usize) = 0;
+        *((ctx + SEC_CTX_RESOLVER) as *mut usize) = 0;
         static RL: RateLimit = RateLimit::new();
         RL.log(|| {
             format!(

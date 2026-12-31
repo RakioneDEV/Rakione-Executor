@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{DESCRIPTOR_NAME, MEMBER_CHECK_PROLOGUE_BYTES, MEMBER_GET_CHECK_CALL, MEMBER_GET_CHECK_CALL_2, MEMBER_OWNER_CLASS};
 use crate::core::roblox::state::LuaState;
 use crate::core::boot::image::Image;
 use crate::core::boot::resolve::resolve_one;
@@ -107,8 +108,8 @@ static MEMBER_RULES: [std::sync::atomic::AtomicUsize; 8192] =
 static MEMBER_GETS: [std::sync::atomic::AtomicUsize; 2] = [const { std::sync::atomic::AtomicUsize::new(0) }; 2];
 
 fn member_names(descriptor: usize) -> Option<(Vec<u8>, Vec<u8>)> {
-    let class = std_string(sig_rd(sig_rd(descriptor + 0x30)? + 8)?)?;
-    Some((class, std_string(sig_rd(descriptor + 8)?)?))
+    let class = std_string(sig_rd(sig_rd(descriptor + MEMBER_OWNER_CLASS)? + DESCRIPTOR_NAME)?)?;
+    Some((class, std_string(sig_rd(descriptor + DESCRIPTOR_NAME)?)?))
 }
 
 unsafe fn member_check_addr(member_get: usize) -> Option<usize> {
@@ -117,7 +118,7 @@ unsafe fn member_check_addr(member_get: usize) -> Option<usize> {
         (*(call as *const u8) == 0xE8)
             .then(|| (call + 5).wrapping_add_signed(((call + 1) as *const i32).read_unaligned() as isize))
     };
-    target(0x117).filter(|&t| target(0x18B) == Some(t))
+    target(MEMBER_GET_CHECK_CALL).filter(|&t| target(MEMBER_GET_CHECK_CALL_2) == Some(t))
 }
 
 extern "C" fn member_check_blocks(l: usize, _inst: usize, descriptor: usize, caller: usize) -> usize {
@@ -157,8 +158,8 @@ extern "C" fn member_check_blocks(l: usize, _inst: usize, descriptor: usize, cal
 
 pub(crate) unsafe fn install_member_call_block(img: &Image) {
     use std::sync::atomic::Ordering::Relaxed;
-    const PATCH_LEN: usize = 12;
-    const ORIG_PROLOGUE: [u8; PATCH_LEN] = [0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54];
+    const PATCH_LEN: usize = MEMBER_CHECK_PROLOGUE_BYTES.len();
+    const ORIG_PROLOGUE: [u8; PATCH_LEN] = MEMBER_CHECK_PROLOGUE_BYTES;
     let Ok(member_get) = resolve_one(img, &crate::core::roblox::sigs::MEMBER_GET) else {
         log!("member block: OFF, member_get did not resolve");
         return;

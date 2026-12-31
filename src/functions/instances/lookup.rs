@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{INSTANCE_CONTROL, INSTANCE_USERDATA_SIZE, USERDATA_CONTROL, USERDATA_LEN, USERDATA_OBJECT};
 use crate::core::luau::offsets::TT_USERDATA;
 use crate::core::luau::peek::sig_rd;
 use crate::core::luau::stack::{lua_index2addr, lua_push_bool};
@@ -6,11 +7,11 @@ use crate::core::luau::values::{RawValue, read_value};
 use crate::core::luau::thunk::lua_raise;
 
 pub(crate) unsafe fn instance_of(v: RawValue) -> Option<(usize, usize)> {
-    if v.tt != TT_USERDATA || v.value < 0x10000 || *((v.value + 4) as *const i32) != 0x10 {
+    if v.tt != TT_USERDATA || v.value < 0x10000 || *((v.value + USERDATA_LEN) as *const i32) != INSTANCE_USERDATA_SIZE as i32 {
         return None;
     }
-    let (object, ctrl) = (sig_rd(v.value + 0x10)?, sig_rd(v.value + 0x18)?);
-    (ctrl >= 0x10000 && sig_rd(object + 0x10)? == ctrl).then_some((object, ctrl))
+    let (object, ctrl) = (sig_rd(v.value + USERDATA_OBJECT)?, sig_rd(v.value + USERDATA_CONTROL)?);
+    (ctrl >= 0x10000 && sig_rd(object + INSTANCE_CONTROL)? == ctrl).then_some((object, ctrl))
 }
 
 pub(crate) unsafe fn arg_instance(l: usize, n1: i32) -> Option<(usize, usize)> {

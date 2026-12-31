@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{INSTANCE_USERDATA_SIZE, LUA_REGISTRYINDEX, PUSH_INSTANCE_GETP_CALL, PUSH_INSTANCE_KEY_REF, PUSH_INSTANCE_SETP_CALL, PUSH_INSTANCE_TAG_REF, TT_USERDATA, USERDATA_CONTROL, USERDATA_LEN, USERDATA_OBJECT, USERDATA_TAG};
 use crate::core::logging::log;
 use crate::core::luau::addrs::PUSH_INSTANCE_ADDR;
 use crate::core::luau::offsets::TT_TABLE;
@@ -23,29 +24,29 @@ pub(crate) unsafe fn inst_cache() -> Option<InstCache> {
     let rel = |at: usize| (f + at + 4).wrapping_add_signed(((f + at) as *const i32).read_unaligned() as isize);
     Some(InstCache {
         push: std::mem::transmute::<usize, unsafe extern "C" fn(usize, usize)>(f),
-        getp: std::mem::transmute::<usize, unsafe extern "C" fn(usize, i32, usize, i32) -> i32>(rel(0x2d)),
-        setp: std::mem::transmute::<usize, unsafe extern "C" fn(usize, i32, usize, i32)>(rel(0xc7)),
-        key: rel(0x1e),
-        tag: (rel(0x66) as *const i32).read_unaligned(),
+        getp: std::mem::transmute::<usize, unsafe extern "C" fn(usize, i32, usize, i32) -> i32>(rel(PUSH_INSTANCE_GETP_CALL)),
+        setp: std::mem::transmute::<usize, unsafe extern "C" fn(usize, i32, usize, i32)>(rel(PUSH_INSTANCE_SETP_CALL)),
+        key: rel(PUSH_INSTANCE_KEY_REF),
+        tag: (rel(PUSH_INSTANCE_TAG_REF) as *const i32).read_unaligned(),
     })
 }
 
 impl InstCache {
     pub(crate) unsafe fn arg(&self, l: usize, idx: i32) -> Option<(usize, usize)> {
         let a = lua_index2addr(l, idx);
-        if a == 0 || *((a + 12) as *const u32) != 8 {
+        if a == 0 || *((a + 12) as *const u32) != TT_USERDATA {
             return None;
         }
         let u = *(a as *const usize);
-        if u < 0x10000 || *((u + 3) as *const u8) as i32 != self.tag || *((u + 4) as *const i32) != 0x10 {
+        if u < 0x10000 || *((u + USERDATA_TAG) as *const u8) as i32 != self.tag || *((u + USERDATA_LEN) as *const i32) != INSTANCE_USERDATA_SIZE as i32 {
             return None;
         }
-        let inst = *((u + 0x10) as *const usize);
+        let inst = *((u + USERDATA_OBJECT) as *const usize);
         (inst >= 0x10000).then_some((u, inst))
     }
 
     pub(super) unsafe fn push_table(&self, l: usize) -> bool {
-        if (self.getp)(l, -10000, self.key, 0) as u32 == TT_TABLE {
+        if (self.getp)(l, LUA_REGISTRYINDEX, self.key, 0) as u32 == TT_TABLE {
             return true;
         }
         *top_slot(l) -= 16;
@@ -70,7 +71,7 @@ pub(crate) extern "C" fn rk_cloneref(l: usize) -> i32 {
         (c.getp)(l, -1, inst, 0);
         lua_push_nil(l);
         (c.setp)(l, -3, inst, 0);
-        (c.push)(l, u + 0x10);
+        (c.push)(l, u + USERDATA_OBJECT);
         lua_pushvalue(l, -2);
         (c.setp)(l, -4, inst, 0);
     }
@@ -122,7 +123,7 @@ pub(crate) extern "C" fn rk_cache_replace(l: usize) -> i32 {
         if !c.push_table(l) {
             return lua_raise(l, "cache.replace: instance cache not found");
         }
-        let ctrl = *((ua + 0x18) as *const usize);
+        let ctrl = *((ua + USERDATA_CONTROL) as *const usize);
         if a != b && ctrl >= 0x10000 {
             (*((ctrl + 8) as *const std::sync::atomic::AtomicU64)).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }

@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{USERDATA_CONTROL, USERDATA_OBJECT};
+use crate::core::luau::offsets::{CL_IS_C, CL_P, SEC_CTX_CAPS, SEC_CTX_RESOLVER};
+use crate::core::luau::offsets::{TSTRING_DATA, TSTRING_LEN};
 use crate::core::roblox::state::LuaState;
 use crate::core::exec::owned::{is_owned, owned_len};
 use crate::core::hooks::rearm::{SEC_CTX_OWNER_L_OFF, capprobe_on};
@@ -24,8 +27,8 @@ pub(crate) extern "C" fn rk_capdump(l: usize) -> i32 {
             return 0;
         }
         let id = *(ctx as *const u32);
-        let caps = *((ctx + 40) as *const usize);
-        let res = *((ctx + 48) as *const usize);
+        let caps = *((ctx + SEC_CTX_CAPS) as *const usize);
+        let res = *((ctx + SEC_CTX_RESOLVER) as *const usize);
         let owner = *((ctx + SEC_CTX_OWNER_L_OFF) as *const usize);
         let owned = is_owned(l);
         let owned_n = owned_len();
@@ -46,7 +49,7 @@ pub(crate) extern "C" fn rk_protodump(l: usize) -> i32 {
             log!("protodump: arg1 is not a Lua closure");
             return 0;
         }
-        let proto = *((c + 24) as *const usize);
+        let proto = *((c + CL_P) as *const usize);
         if proto == 0 {
             log!("protodump: proto=0");
             return 0;
@@ -74,9 +77,9 @@ pub(crate) extern "C" fn rk_protodump(l: usize) -> i32 {
                 if tag == 5 {
                     let ts = *(e as *const usize);
                     if heap(ts) {
-                        let len = (*((ts + 0x14) as *const u32) as usize).min(16);
+                        let len = (*((ts + TSTRING_LEN) as *const u32) as usize).min(16);
                         let s = String::from_utf8_lossy(std::slice::from_raw_parts(
-                            (ts + 0x18) as *const u8,
+                            (ts + TSTRING_DATA) as *const u8,
                             len,
                         ));
                         desc.push_str(&format!("[{j}]str=\"{s}\" "));
@@ -107,8 +110,8 @@ pub(crate) extern "C" fn rk_udump(l: usize) -> i32 {
                 s.push_str(&format!("{:#018x} ", *((u + i * 8) as *const usize)));
             }
             log!(&format!("udump: udata[0..0x60]= {s}"));
-            log!(&format!("udump: assumed hdr tag={} len={} mt={:#x}", *((u + 3) as *const u8), *((u + 4) as *const i32), *((u + 8) as *const usize)));
-            let inst = *((u + 0x10) as *const usize);
+            log!(&format!("udump: assumed hdr tag={} len={} mt={:#x}", *((u + CL_IS_C) as *const u8), *((u + 4) as *const i32), *((u + 8) as *const usize)));
+            let inst = *((u + USERDATA_OBJECT) as *const usize);
             if inst > 0x10000 {
                 let mut s2 = String::new();
                 for i in 0..4usize {
@@ -116,7 +119,7 @@ pub(crate) extern "C" fn rk_udump(l: usize) -> i32 {
                 }
                 log!(&format!("udump: *(u+0x10)={inst:#x} -> {s2}"));
             }
-            if let Some(ctrl) = sig_rd(u + 0x18).filter(|&c| c > 0x10000) {
+            if let Some(ctrl) = sig_rd(u + USERDATA_CONTROL).filter(|&c| c > 0x10000) {
                 let mut s3 = String::new();
                 for i in 0..4usize {
                     match sig_rd(ctrl + i * 8) {
@@ -181,8 +184,8 @@ pub(crate) extern "C" fn rk_iddump(l: usize) -> i32 {
         let ctx = current_sec_ctx();
         if ctx != 0 {
             let identity = *(ctx as *const u32);
-            let caps = *((ctx + 40) as *const usize);
-            let resolver = *((ctx + 48) as *const usize);
+            let caps = *((ctx + SEC_CTX_CAPS) as *const usize);
+            let resolver = *((ctx + SEC_CTX_RESOLVER) as *const usize);
             log!(&format!(
                 "iddump: ctx={ctx:#x} identity={identity} caps={caps:#x} resolver={resolver:#x}"
             ));

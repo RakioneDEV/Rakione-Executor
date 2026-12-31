@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{USERDATA_OBJECT};
 use std::sync::atomic::Ordering::Relaxed;
 
 use crate::core::logging::log;
@@ -34,7 +35,7 @@ unsafe fn arguments(l: usize, cache: &InstCache) -> Option<Vec<Arg>> {
             let value = read_value(base + (i + 1) * 16);
             match value.tt {
                 TT_STRING => Some(Arg::Text(tstring_bytes(value.value).to_vec())),
-                TT_USERDATA => cache.arg(l, i as i32 + 2).map(|(u, _)| Arg::Instance(u + 0x10)),
+                TT_USERDATA => cache.arg(l, i as i32 + 2).map(|(u, _)| Arg::Instance(u + USERDATA_OBJECT)),
                 tt if tt < TT_STRING => Some(Arg::Plain(value)),
                 _ => None,
             }

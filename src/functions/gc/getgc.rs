@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C, INSTANCE_USERDATA_SIZE, USERDATA_HEAD, USERDATA_LEN, USERDATA_OBJECT, USERDATA_TAG};
 use crate::core::logging::log;
 use crate::core::luau::addrs::LUA_CREATETABLE_ADDR;
 use crate::core::luau::heap::{collect_gc_objects, fill_gc_array, gc_global, push_gc_array};
@@ -37,7 +38,7 @@ pub(crate) extern "C" fn rk_getgc(l: usize) -> i32 {
         if strict() {
             objs.retain(|&(addr, tt)| {
                 tt != TT_FUNCTION
-                    || *((addr + 3) as *const u8) == 0
+                    || *((addr + CL_IS_C) as *const u8) == 0
                     || !closure_debugname(addr).is_some_and(|n| n.starts_with(b"__rk_"))
             });
         }
@@ -48,10 +49,10 @@ pub(crate) extern "C" fn rk_getgc(l: usize) -> i32 {
 }
 
 pub(crate) unsafe fn instance_ptr(v: RawValue) -> Option<usize> {
-    if v.tt != TT_USERDATA || *((v.value + 4) as *const i32) != 0x10 {
+    if v.tt != TT_USERDATA || *((v.value + USERDATA_LEN) as *const i32) != INSTANCE_USERDATA_SIZE as i32 {
         return None;
     }
-    Some(*((v.value + 0x10) as *const usize)).filter(|&p| p >= 0x10000)
+    Some(*((v.value + USERDATA_OBJECT) as *const usize)).filter(|&p| p >= 0x10000)
 }
 
 pub(crate) extern "C" fn rk_heap_instances(l: usize) -> i32 {
@@ -64,7 +65,7 @@ pub(crate) extern "C" fn rk_heap_instances(l: usize) -> i32 {
             return lua_raise(l, "getinstances: VM primitives unresolved");
         };
         let kind = |u: usize| {
-            (*((u + 3) as *const u8), *((u + 4) as *const i32), *((u + 8) as *const usize))
+            (*((u + USERDATA_TAG) as *const u8), *((u + USERDATA_LEN) as *const i32), *((u + USERDATA_HEAD) as *const usize))
         };
         let sample = kind(read_value(tv).value);
         let _pause = GcPause::new(global);

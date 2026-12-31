@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C, USERDATA_OBJECT};
+use crate::core::luau::offsets::{TSTRING_DATA, TSTRING_LEN};
 use crate::core::roblox::state::LuaState;
 use crate::core::luau::vm;
 use crate::core::logging::log;
@@ -25,11 +27,11 @@ extern "C" fn rk_nc_classify(l: usize) -> i32 {
         if nc == 0 {
             return 0;
         }
-        let len = (*((nc + 0x14) as *const u32)) as usize;
+        let len = (*((nc + TSTRING_LEN) as *const u32)) as usize;
         if len > 16 {
             return 0;
         }
-        let kind = match std::slice::from_raw_parts((nc + 0x18) as *const u8, len) {
+        let kind = match std::slice::from_raw_parts((nc + TSTRING_DATA) as *const u8, len) {
             b"HttpGet" | b"HttpGetAsync" => 1,
             b"HttpPost" | b"HttpPostAsync" => 2,
             _ => return 0,
@@ -46,7 +48,7 @@ extern "C" fn rk_nc_classify(l: usize) -> i32 {
             log!(&format!(
                 "namecall_hook: hit vm={:#x} key={} arg1={:#x} word0={w:#x} want={want:#x} match={m}",
                 gs_of(l),
-                String::from_utf8_lossy(std::slice::from_raw_parts((nc + 0x18) as *const u8, len)),
+                String::from_utf8_lossy(std::slice::from_raw_parts((nc + TSTRING_DATA) as *const u8, len)),
                 read_value(base).value
             ));
         }
@@ -130,7 +132,7 @@ fn ud_word0(u: usize) -> Option<usize> {
     if (hdr >> 24) & 0xff != 0x3b || (hdr >> 32) & 0xffff_ffff != 0x10 {
         return None;
     }
-    sig_rd(u + 0x10)
+    sig_rd(u + USERDATA_OBJECT)
 }
 
 fn recv_matches(v: RawValue, want: usize) -> (usize, bool) {
@@ -279,7 +281,7 @@ unsafe fn mm_closure_fields(l: usize, field: &[u8], tag: &str) -> Option<(usize,
             log!(&format!("{tag}: nil: mt.{} tt={} (want {TT_FUNCTION})", String::from_utf8_lossy(field), v.tt));
         } else if c == 0 {
             log!(&format!("{tag}: nil: mt.{} closure ptr null", String::from_utf8_lossy(field)));
-        } else if *((c + 3) as *const u8) == 0 {
+        } else if *((c + CL_IS_C) as *const u8) == 0 {
             log!(&format!("{tag}: nil: mt.{} is a Lua closure, not C", String::from_utf8_lossy(field)));
         } else {
             let f = *((c + C_FUNCTION) as *const usize);

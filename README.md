@@ -239,7 +239,7 @@ clients can do through this server.
    `librakione.so`. Without that variable the fork is a normal Nightcap.
 2. Once `libroblox.so` is mapped, Nightcap calls `rakione_init(handle, base)`.
 3. A worker thread compares Roblox's build ID with `ROBLOX_BUILD_ID`
-   (`src/core/roblox/sigs.rs`). On a mismatch it stops there.
+   (`offsets.json`). On a mismatch it stops there.
 4. It finds engine functions by byte signature, hooks `lua_resume` to get onto
    the engine's Lua threads, and installs the executor functions.
 5. The app and the MCP server send scripts over a Unix socket

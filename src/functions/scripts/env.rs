@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_ENV, CL_IS_C};
 use crate::core::roblox::state::LuaState;
 use crate::core::exec::owned::TT_THREAD;
 use crate::core::luau::heap::{is_preload_closure, walk_gc_heap};
@@ -30,8 +31,8 @@ unsafe fn find_script_env(l: usize, ctrl: usize) -> Option<usize> {
                 return;
             }
             (*(addr as *const LuaState)).gt as usize
-        } else if tt == TT_FUNCTION && *((addr + 3) as *const u8) == 0 && !is_preload_closure(addr) {
-            *((addr + 16) as *const usize)
+        } else if tt == TT_FUNCTION && *((addr + CL_IS_C) as *const u8) == 0 && !is_preload_closure(addr) {
+            *((addr + CL_ENV) as *const usize)
         } else {
             return;
         };

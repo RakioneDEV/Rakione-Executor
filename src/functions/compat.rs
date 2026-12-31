@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C, CL_P};
 use crate::core::diagnostics::dumps::tag_name;
 use crate::core::luau::addrs::LUA_GETMETATABLE_ADDR;
 use crate::core::luau::offsets::{C_DEBUGNAME, C_FUNCTION, P_DEBUGNAME, TT_STRING, TT_TABLE};
@@ -69,10 +70,10 @@ pub(crate) fn elevate_name() -> &'static str {
 }
 
 pub(crate) unsafe fn debugname_field(c: usize) -> usize {
-    if *((c + 3) as *const u8) != 0 { c + C_DEBUGNAME } else { *((c + 24) as *const usize) + P_DEBUGNAME }
+    if *((c + CL_IS_C) as *const u8) != 0 { c + C_DEBUGNAME } else { *((c + CL_P) as *const usize) + P_DEBUGNAME }
 }
 
 pub(crate) unsafe fn is_wrapper(c: usize) -> bool {
-    *((c + 3) as *const u8) != 0
+    *((c + CL_IS_C) as *const u8) != 0
         && forward_entry(false).is_some_and(|(f, _)| f == *((c + C_FUNCTION) as *const usize))
 }

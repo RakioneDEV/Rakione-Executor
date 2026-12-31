@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C, UPVAL_VALUE};
 use crate::core::luau::addrs::{LUAC_BARRIERF_ADDR, LUA_CREATETABLE_ADDR};
 use crate::core::luau::offsets::{CL_NUPS, TT_UPVAL};
 use crate::core::luau::stack::{
@@ -16,7 +17,7 @@ pub(super) unsafe fn debug_lclosure(l: usize, what: &str) -> Result<usize, i32> 
     if c == 0 {
         return Err(lua_raise(l, &format!("{what}: expected a function (stack levels are not supported)")));
     }
-    if *((c + 3) as *const u8) != 0 {
+    if *((c + CL_IS_C) as *const u8) != 0 {
         return Err(lua_raise(l, &format!("{what}: C closures are not supported")));
     }
     Ok(c)
@@ -85,10 +86,10 @@ pub(crate) extern "C" fn rk_debug_setupvalue(l: usize) -> i32 {
             return lua_raise(l, "setupvalue: GC barrier unresolved");
         }
         let v = read_value(src);
-        let slot = c + 32 + 16 * i;
+        let slot = c + size_of::<crate::core::roblox::state::LClosure>() + 16 * i;
         let current = read_value(slot);
         let (dst, owner) = if current.tt == TT_UPVAL {
-            (*((current.value + 8) as *const usize), current.value)
+            (*((current.value + UPVAL_VALUE) as *const usize), current.value)
         } else {
             (slot, c)
         };

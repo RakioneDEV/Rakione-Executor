@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_ENV, CL_IS_C, CL_P};
 use std::ffi::CString;
 
 use crate::core::exec::blob::{FULL_PROTO_CAPS, grant_proto_caps};
@@ -33,7 +34,7 @@ unsafe fn hooks(l: usize) -> Option<RawValue> {
 }
 
 unsafe fn proto_of(closure: usize) -> usize {
-    *((closure + 24) as *const usize)
+    *((closure + CL_P) as *const usize)
 }
 
 unsafe fn anchored(table: usize, kind: char, proto: usize) -> Option<usize> {
@@ -62,7 +63,7 @@ unsafe fn swap(l: usize, from: usize, to: usize, keep: &[usize]) -> Result<(), &
         if is_dead(global, addr) {
             return;
         }
-        if u32::from(tt) == TT_FUNCTION && *((addr + 3) as *const u8) == 0 && proto_of(addr) == from {
+        if u32::from(tt) == TT_FUNCTION && *((addr + CL_IS_C) as *const u8) == 0 && proto_of(addr) == from {
             closures.push(addr);
         } else if u32::from(tt) == TT_PROTO {
             let p = addr as *const Proto;
@@ -85,7 +86,7 @@ unsafe fn swap(l: usize, from: usize, to: usize, keep: &[usize]) -> Result<(), &
         let running = push_closure_clone(l, closure)?;
         retarget_frames(global, closure, running);
         *top_slot(l) = top;
-        *((closure + 24) as *mut usize) = to;
+        *((closure + CL_P) as *mut usize) = to;
         *((closure + CL_STACKSIZE) as *mut u8) = (*(to as *const Proto)).maxstacksize;
         gc_barrier(l, closure, value);
     }
@@ -122,7 +123,7 @@ unsafe fn hook(l: usize, hook: usize) -> Result<(), &'static str> {
     copy_debug_info(l, original, stub);
 
     let new: unsafe extern "C" fn(usize, i32, usize, usize) -> usize = std::mem::transmute(new);
-    let env = *((stub_closure + 16) as *const usize);
+    let env = *((stub_closure + CL_ENV) as *const usize);
     let original_closure = new(l, i32::from((*(original as *const Proto)).nups), env, original);
     lua_push_raw(l, RawValue { value: original_closure, extra: 0, tt: TT_FUNCTION });
     let kept = read_value(*top_slot(l) - 16);

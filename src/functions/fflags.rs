@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{FFLAG_REGISTRY_SITE};
 use std::sync::atomic::Ordering::Relaxed;
 
 use crate::core::luau::addrs::{FFLAG_GET_ADDR, FFLAG_GET_BOOL_ADDR, FFLAG_SET_ADDR, STRING_FREE_ADDR};
@@ -25,7 +26,7 @@ impl CppString {
 }
 
 fn registry() -> Option<usize> {
-    let site = FFLAG_GET_BOOL_ADDR.load(Relaxed).checked_add(0x59)?;
+    let site = FFLAG_GET_BOOL_ADDR.load(Relaxed).checked_add(FFLAG_REGISTRY_SITE)?;
     let code = read_bytes(site, 7).filter(|c| c.starts_with(&[0x48, 0x8b, 0x3d]))?;
     let displacement = i32::from_le_bytes([code[3], code[4], code[5], code[6]]);
     let global = (site + 7).checked_add_signed(displacement as isize)?;

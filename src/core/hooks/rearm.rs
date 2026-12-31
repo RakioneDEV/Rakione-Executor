@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{REARM_A_MOV_BYTES, REARM_B_MOV_BYTES, REARM_STORE_BYTES, SEC_CTX_CAPS, SEC_CTX_OWNER, SEC_CTX_RESOLVER};
 use crate::core::boot::image::Image;
 use crate::core::boot::resolve::resolve_one;
 use crate::core::exec::owned::is_owned;
@@ -8,7 +9,7 @@ use crate::core::logging::{RateLimit, log};
 use crate::core::luau::offsets::{X_CAPS, X_IDENTITY};
 use crate::functions::identity::caps::{EXEC_IDENTITY, EXEC_THREAD_BIT, identity_caps, thread_extra};
 
-pub(crate) const SEC_CTX_OWNER_L_OFF: usize = 24;
+pub(crate) const SEC_CTX_OWNER_L_OFF: usize = SEC_CTX_OWNER;
 
 pub(super) extern "C" fn rearm_fixup(ctx: usize) {
     if ctx == 0 {
@@ -20,9 +21,9 @@ pub(super) extern "C" fn rearm_fixup(ctx: usize) {
             return;
         }
         let injecting = INJECTING.with(|f| f.get()).then_some(usize::MAX);
-        let caps = *((ctx + 40) as *const usize);
+        let caps = *((ctx + SEC_CTX_CAPS) as *const usize);
         let marked = caps & EXEC_THREAD_BIT != 0;
-        let armed = *((ctx + 48) as *const usize) != 0;
+        let armed = *((ctx + SEC_CTX_RESOLVER) as *const usize) != 0;
         let wanted = if marked && !armed {
             (*(ctx as *const u32) == EXEC_IDENTITY).then_some(usize::MAX)
         } else if marked || is_owned(l) {
@@ -40,8 +41,8 @@ pub(super) extern "C" fn rearm_fixup(ctx: usize) {
             static RL: RateLimit = RateLimit::new();
             RL.log(|| format!("rearm_fixup: ctx={ctx:#x} owner_l={l:#x} armed={armed} caps {caps:#x}->{wanted:#x}"));
         }
-        *((ctx + 40) as *mut usize) = wanted;
-        *((ctx + 48) as *mut usize) = 0;
+        *((ctx + SEC_CTX_CAPS) as *mut usize) = wanted;
+        *((ctx + SEC_CTX_RESOLVER) as *mut usize) = 0;
     }
 }
 
@@ -64,7 +65,7 @@ unsafe fn install_rearm_hook(name: &str, addr: usize, mov_r13_18: [u8; 4], patch
         buf[off + 1] = 0xB8;
         buf[off + 2..off + 10].copy_from_slice(&(target_fn as u64).to_le_bytes());
         off += 10;
-        buf[off..off + 4].copy_from_slice(&[0x49, 0x89, 0x45, 0x30]);
+        buf[off..off + 4].copy_from_slice(&REARM_STORE_BYTES);
         off += 4;
         buf[off..off + 4].copy_from_slice(&mov_r13_18);
         off += 4;
@@ -127,11 +128,11 @@ pub(crate) static TRAMPOLINE_REARM: std::sync::Mutex<Vec<usize>> = std::sync::Mu
 
 pub(crate) fn install_rearm_hooks(img: &Image) {
     match resolve_one(img, &crate::core::roblox::sigs::REARM_SITE_A) {
-        Ok(addr) => unsafe { install_rearm_hook("rearm_site_a", addr, [0x4D, 0x89, 0x7D, 0x18], 15) },
+        Ok(addr) => unsafe { install_rearm_hook("rearm_site_a", addr, REARM_A_MOV_BYTES, 15) },
         Err(_) => log!("rearm_site_a: could not resolve, skipping (CoreGui access may still be re-gated)"),
     }
     match resolve_one(img, &crate::core::roblox::sigs::REARM_SITE_B) {
-        Ok(addr) => unsafe { install_rearm_hook("rearm_site_b", addr, [0x4D, 0x89, 0x65, 0x18], 15) },
+        Ok(addr) => unsafe { install_rearm_hook("rearm_site_b", addr, REARM_B_MOV_BYTES, 15) },
         Err(_) => log!("rearm_site_b: could not resolve, skipping (CoreGui access may still be re-gated)"),
     }
 }

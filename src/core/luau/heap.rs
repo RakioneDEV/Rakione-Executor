@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::core::roblox::state::LuaState;
 use crate::core::exec::owned::TT_THREAD;
@@ -30,7 +31,7 @@ unsafe fn walk_gc_page_list(
         let free_next = (*page).free_next;
         let external_data = (*page).external_data;
         let next = (*page).list_next;
-        if block_size <= 0 || (page_size as i64 - 64) < block_size as i64 {
+        if block_size <= 0 || (page_size as i64 - size_of::<crate::core::roblox::state::Page>() as i64) < block_size as i64 {
             break;
         }
         let block_size_u = block_size as usize;
@@ -39,16 +40,16 @@ unsafe fn walk_gc_page_list(
             continue;
         }
         let data: usize = if external_data == 1 {
-            let dp = *((p + 64) as *const usize);
+            let dp = *((p + size_of::<crate::core::roblox::state::Page>()) as *const usize);
             if dp < 0x1000 {
                 page = next;
                 continue;
             }
             dp
         } else {
-            p + 64
+            p + size_of::<crate::core::roblox::state::Page>()
         };
-        let span = (page_size as i64 - 64) / block_size as i64;
+        let span = (page_size as i64 - size_of::<crate::core::roblox::state::Page>() as i64) / block_size as i64;
         let end = data + (span as usize) * block_size_u;
         let start_i = data as i64 + free_next as i64 + block_size as i64;
         if start_i < data as i64 || start_i as usize > end {
@@ -121,7 +122,7 @@ unsafe fn walk_gc_blocks(global: *mut crate::core::roblox::state::GlobalState, o
 }
 
 pub(crate) unsafe fn is_preload_closure(c: usize) -> bool {
-    *((c + 3) as *const u8) == 0 && *((c + CL_PRELOAD) as *const u8) != 0
+    *((c + CL_IS_C) as *const u8) == 0 && *((c + CL_PRELOAD) as *const u8) != 0
 }
 
 pub(crate) unsafe fn proto_templates(proto: usize, out: &mut std::collections::HashSet<usize>) {

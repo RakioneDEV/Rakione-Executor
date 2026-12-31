@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{RVA_PROBE_DESCRIPTOR_VTABLE_0, RVA_PROBE_DESCRIPTOR_VTABLE_1, RVA_PROBE_DESCRIPTOR_VTABLE_2, RVA_PROBE_DESCRIPTOR_VTABLE_3, RVA_PROBE_DESCRIPTOR_VTABLE_4, RVA_PROBE_DESCRIPTOR_VTABLE_5, RVA_PROBE_LUA_SLOT_VTABLE, RVA_PROBE_NODE_DESTROY_CB, RVA_PROBE_RELRO_END, RVA_PROBE_RELRO_START, RVA_PROBE_TI_INSTANCE, RVA_PROBE_TI_PROPERTY_DESCRIPTOR};
 use crate::core::logging::log;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-const TI_INSTANCE: u64 = 0x6c96708;
-const TI_PROPERTY_DESCRIPTOR: u64 = 0x6c98d10;
-const RELRO: (u64, u64) = (0x6bb7580, 0x7100000);
+const TI_INSTANCE: u64 = RVA_PROBE_TI_INSTANCE as u64;
+const TI_PROPERTY_DESCRIPTOR: u64 = RVA_PROBE_TI_PROPERTY_DESCRIPTOR as u64;
+const RELRO: (u64, u64) = (RVA_PROBE_RELRO_START as u64, RVA_PROBE_RELRO_END as u64);
 const MAX_PER_KIND: usize = 40;
-const NODE_DESTROY_CB: u64 = 0x257cf06;
-const DESC_VPTRS: [u64; 6] = [0x6c968f8, 0x6c97a00, 0x6c97450, 0x6c96bd0, 0x6c97cd8, 0x6c97f00];
+const NODE_DESTROY_CB: u64 = RVA_PROBE_NODE_DESTROY_CB as u64;
+const DESC_VPTRS: [u64; 6] = [RVA_PROBE_DESCRIPTOR_VTABLE_0 as u64, RVA_PROBE_DESCRIPTOR_VTABLE_1 as u64, RVA_PROBE_DESCRIPTOR_VTABLE_2 as u64, RVA_PROBE_DESCRIPTOR_VTABLE_3 as u64, RVA_PROBE_DESCRIPTOR_VTABLE_4 as u64, RVA_PROBE_DESCRIPTOR_VTABLE_5 as u64];
 
 struct Mem;
 
@@ -130,7 +131,7 @@ fn run(base: u64) {
                         nodes.push(node);
                     }
                 }
-                if v == base + 0x6dcde30 + 16 || v == base + 0x6dcde30 {
+                if v == base + RVA_PROBE_LUA_SLOT_VTABLE as u64 + 16 || v == base + RVA_PROBE_LUA_SLOT_VTABLE as u64 {
                     slot_hits += 1;
                     if slot_hits <= 6 {
                         let n = a + (i as u64) * 8;

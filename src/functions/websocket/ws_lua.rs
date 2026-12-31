@@ -183,6 +183,7 @@ pub(crate) unsafe fn install(l: usize) {
 
 #[cfg(test)]
 mod tests {
+    use crate::core::luau::offsets::{TSTRING_DATA, TSTRING_LEN};
     use super::*;
     use std::ffi::{c_char, CStr};
     use std::net::TcpListener;
@@ -227,16 +228,16 @@ mod tests {
         *(addr as *const Tv)
     }
     unsafe fn push_str(l: usize, s: &[u8]) {
-        let buf = vec![0u64; (0x18 + s.len()).div_ceil(8) + 1].leak();
+        let buf = vec![0u64; (TSTRING_DATA + s.len()).div_ceil(8) + 1].leak();
         let p = buf.as_mut_ptr() as usize;
-        *((p + 0x14) as *mut u32) = s.len() as u32;
-        std::ptr::copy_nonoverlapping(s.as_ptr(), (p + 0x18) as *mut u8, s.len());
+        *((p + TSTRING_LEN) as *mut u32) = s.len() as u32;
+        std::ptr::copy_nonoverlapping(s.as_ptr(), (p + TSTRING_DATA) as *mut u8, s.len());
         push_raw(l, tv(p as u64, STRING));
     }
     unsafe fn str_of(v: &Tv) -> Vec<u8> {
         let p = v[0] as usize;
-        let n = *((p + 0x14) as *const u32) as usize;
-        std::slice::from_raw_parts((p + 0x18) as *const u8, n).to_vec()
+        let n = *((p + TSTRING_LEN) as *const u32) as usize;
+        std::slice::from_raw_parts((p + TSTRING_DATA) as *const u8, n).to_vec()
     }
     unsafe fn table_at(l: usize, idx: i32) -> &'static Table {
         if idx == vm::GLOBALS {

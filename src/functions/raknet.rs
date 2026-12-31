@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{PACKET_DATA, PACKET_LENGTH, RAKNET_ADDRESS_LEN, RAKPEER_HANDLER, RAKPEER_VT_DEALLOCATE, RAKPEER_VT_HANDLE, RAKPEER_VT_PUMP, RAKPEER_VT_SEND, RAKPEER_VT_SEND_LOOPBACK, RAKPEER_VT_SEND_SHARED, RAKPEER_VT_SEND_STREAM};
+use crate::core::luau::offsets::{RVA_RAKNET_SEND, RVA_RAKNET_TRANSPORT};
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -10,15 +12,15 @@ use crate::core::luau::stack::{lua_arg_bytes, lua_push_nil, lua_push_number, lua
 use crate::core::luau::thunk::lua_raise;
 use crate::functions::drawing::gles_overlay::write_slot;
 
-const SEND: usize = 26;
-const SEND_LOOPBACK: usize = 27;
-const SEND_STREAM: usize = 28;
-const SEND_SHARED: usize = 29;
-const PUMP: usize = 31;
-const DEALLOCATE: usize = 35;
-const HANDLE: usize = 3;
-const PEER_HANDLER: usize = 2400;
-const ADDRESS_LEN: usize = 0x30;
+const SEND: usize = RAKPEER_VT_SEND;
+const SEND_LOOPBACK: usize = RAKPEER_VT_SEND_LOOPBACK;
+const SEND_STREAM: usize = RAKPEER_VT_SEND_STREAM;
+const SEND_SHARED: usize = RAKPEER_VT_SEND_SHARED;
+const PUMP: usize = RAKPEER_VT_PUMP;
+const DEALLOCATE: usize = RAKPEER_VT_DEALLOCATE;
+const HANDLE: usize = RAKPEER_VT_HANDLE;
+const PEER_HANDLER: usize = RAKPEER_HANDLER;
+const ADDRESS_LEN: usize = RAKNET_ADDRESS_LEN;
 
 type SendFn = unsafe extern "C" fn(usize, usize, usize, usize, usize, usize, usize, usize, usize) -> u32;
 type HandleFn = unsafe extern "C" fn(usize, usize) -> usize;
@@ -117,8 +119,8 @@ unsafe extern "C" fn pump(peer: usize, flag: usize) -> usize {
 
 unsafe extern "C" fn handle(handler: usize, packet: usize) -> usize {
     let original: HandleFn = std::mem::transmute(ORIGINAL_HANDLE.load(Ordering::Acquire));
-    let len = sig_rd(packet + 0x30).unwrap_or(0) as u32;
-    let data = sig_rd(packet + 0x38).and_then(|d| read_bytes(d, len.min(1 << 20) as usize));
+    let len = sig_rd(packet + PACKET_LENGTH).unwrap_or(0) as u32;
+    let data = sig_rd(packet + PACKET_DATA).and_then(|d| read_bytes(d, len.min(1 << 20) as usize));
     if let Some(data) = data {
         record(true, data.clone());
         let ours = {
@@ -201,18 +203,15 @@ fn install() -> Result<(), String> {
     Ok(())
 }
 
-const TRANSPORT_RVA: usize = 0x73dcf60;
-const SEND_RVA: usize = 0x443bde0;
-
 pub(crate) fn force_transport() {
     let base = crate::core::luau::addrs::IMAGE_BASE.load(Ordering::Relaxed);
     if !crate::functions::scripts::decompile::settings_have("raknet=true")
-        || RAKPEER_SEND_ADDR.load(Ordering::Relaxed) != base + SEND_RVA
+        || RAKPEER_SEND_ADDR.load(Ordering::Relaxed) != base + RVA_RAKNET_SEND
     {
         return;
     }
     std::thread::spawn(move || loop {
-        let flag = (base + TRANSPORT_RVA) as *const std::sync::atomic::AtomicU8;
+        let flag = (base + RVA_RAKNET_TRANSPORT) as *const std::sync::atomic::AtomicU8;
         unsafe { (*flag).store(0, Ordering::Relaxed) };
         std::thread::sleep(std::time::Duration::from_millis(50));
     });

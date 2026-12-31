@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_IS_C};
+use crate::core::luau::offsets::{OP_RETURN};
 use crate::core::roblox::state::LuaState;
 use crate::core::exec::owned::TT_THREAD;
 use crate::core::luau::addrs::LUA_CREATETABLE_ADDR;
@@ -12,7 +14,6 @@ use crate::core::luau::values::{
 };
 use crate::functions::closures::hook::hooked_original;
 
-const OP_RETURN: u32 = 0x10;
 
 pub(super) const INSN_RETURN_NONE: u32 = OP_RETURN | 1 << 16;
 
@@ -37,7 +38,7 @@ pub(crate) unsafe fn lua_frame(l: usize, thread: usize, level: usize, what: &str
     if closure == 0 {
         return Err(lua_raise(l, &format!("{what}: level out of range")));
     }
-    if (level == 0 && thread == l) || *((closure + 3) as *const u8) != 0 {
+    if (level == 0 && thread == l) || *((closure + CL_IS_C) as *const u8) != 0 {
         return Err(lua_raise(l, &format!("{what}: C closures are not supported")));
     }
     let base = (*frame).base as usize;

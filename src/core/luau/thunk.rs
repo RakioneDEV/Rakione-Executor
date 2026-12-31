@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{TSTRING_LEN};
 use crate::core::logging::log;
 use crate::core::logging::session::debugging;
 use crate::core::luau::addrs::LUA_ERROR_ADDR;
@@ -51,7 +52,7 @@ fn describe_results(l: usize, n: i32) -> String {
             0 => "nil".into(),
             1 => format!("{}", value.value as u32 != 0),
             3 => format!("{}", f64::from_bits(value.value as u64)),
-            TT_STRING => format!("string of {} bytes", *((value.value + 0x14) as *const u32)),
+            TT_STRING => format!("string of {} bytes", *((value.value + TSTRING_LEN) as *const u32)),
             TT_TABLE => format!("table with {} array slots", *((value.value + T_SIZEARRAY) as *const i32)),
             TT_FUNCTION => "function".into(),
             TT_USERDATA => "userdata".into(),

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_P};
+use crate::core::luau::offsets::{SLOT_CACHE_OPS};
 use crate::core::luau::offsets::{
     P_CODE, P_K, P_P, P_SIZECODE, P_SIZEK, P_SIZEP, TT_PROTO, TT_STRING,
 };
@@ -7,7 +9,6 @@ use crate::core::luau::thunk::lua_raise;
 use crate::core::luau::values::{read_value, tstring_bytes};
 use crate::functions::crypt::api::hash_hex;
 
-const SLOT_CACHE_OPS: [u32; 5] = [0xf2, 0xd2, 0x7e, 0x8a, 0x55];
 
 pub(crate) unsafe fn proto_digest_input(proto: usize, out: &mut Vec<u8>) {
     let mut pending = vec![proto];
@@ -66,7 +67,7 @@ pub(crate) extern "C" fn rk_getfunctionhash(l: usize) -> i32 {
             return lua_raise(l, "invalid argument #1 to 'getfunctionhash' (lua function expected)");
         }
         let mut input = Vec::new();
-        proto_digest_input(*((c + 24) as *const usize), &mut input);
+        proto_digest_input(*((c + CL_P) as *const usize), &mut input);
         match hash_hex(&input, "sha384") {
             Some(h) => lua_push_string(l, h.as_bytes()),
             None => lua_push_nil(l),
@@ -82,7 +83,7 @@ pub(crate) extern "C" fn rk_getfunctionbytecode(l: usize) -> i32 {
             return lua_raise(l, "invalid argument #1 to 'getfunctionbytecode' (lua function expected)");
         }
         let mut bytecode = Vec::new();
-        proto_digest_input(*((c + 24) as *const usize), &mut bytecode);
+        proto_digest_input(*((c + CL_P) as *const usize), &mut bytecode);
         lua_push_string(l, &bytecode);
     }
     1

@@ -68,6 +68,7 @@ are not scanned, and Roblox cannot run in CI.
 - `MOCKTAIL_COMPATIBILITY_MANIFEST`: src/core/ui/launch.rs
 - `MOCKTAIL_GRAPHICS_BACKEND`: src/functions/drawing/gles_overlay.rs
 - `NIGHTCAP_DIR`: src/core/ui/launch.rs
+- `OUT_DIR`: build.rs
 - `PATH`: src/core/mcp/clients.rs
 - `RAKIONE_CAPPROBE`: src/core/diagnostics/probe.rs, src/core/hooks/rearm.rs, src/functions/identity/elevate.rs
 - `RAKIONE_DEBUG`: src/core/logging/session.rs

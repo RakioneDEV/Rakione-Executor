@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CAP_READ_A_PROLOGUE_BYTES, CAP_READ_B_PROLOGUE_BYTES, CAP_READ_C_PROLOGUE_BYTES, CAP_READ_D_PROLOGUE_BYTES};
 use crate::core::boot::image::Image;
 use crate::core::boot::resolve::resolve_one;
 use crate::core::hooks::memory::{alloc_trampoline, patch_via_shared_alias, write_jmp_rax};
@@ -14,11 +15,8 @@ extern "C" fn rearm_fixup_current_thread() {
 }
 
 unsafe fn install_cap_read_hook_a(addr: usize) {
-    const PATCH_LEN: usize = 27;
-    const ORIG_PROLOGUE: [u8; PATCH_LEN] = [
-        0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x89, 0xCB, 0x49, 0x89, 0xD6, 0x49,
-        0x89, 0xF7, 0x49, 0x89, 0xFC, 0x48, 0x8B, 0x7F, 0x28,
-    ];
+    const PATCH_LEN: usize = CAP_READ_A_PROLOGUE_BYTES.len();
+    const ORIG_PROLOGUE: [u8; PATCH_LEN] = CAP_READ_A_PROLOGUE_BYTES;
     unsafe {
         let Some(tramp) = alloc_trampoline() else {
             log!("cap_read_site_a: mmap failed, skipping");
@@ -55,8 +53,8 @@ unsafe fn install_cap_read_hook_a(addr: usize) {
 }
 
 unsafe fn install_cap_read_hook_b(addr: usize) {
-    const PATCH_LEN: usize = 13;
-    const ORIG_PROLOGUE: [u8; PATCH_LEN] = [0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x49, 0x89, 0xFE];
+    const PATCH_LEN: usize = CAP_READ_B_PROLOGUE_BYTES.len();
+    const ORIG_PROLOGUE: [u8; PATCH_LEN] = CAP_READ_B_PROLOGUE_BYTES;
     unsafe {
         let Some(tramp) = alloc_trampoline() else {
             log!("cap_read_site_b: mmap failed, skipping");
@@ -93,11 +91,8 @@ unsafe fn install_cap_read_hook_b(addr: usize) {
 }
 
 unsafe fn install_cap_read_hook_c(addr: usize) {
-    const PATCH_LEN: usize = 33;
-    const ORIG_PROLOGUE: [u8; PATCH_LEN] = [
-        0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xEC, 0x58, 0x02,
-        0x00, 0x00, 0x49, 0x89, 0xD6, 0x48, 0x89, 0xB5, 0x80, 0xFD, 0xFF, 0xFF, 0x48, 0x89, 0xFB,
-    ];
+    const PATCH_LEN: usize = CAP_READ_C_PROLOGUE_BYTES.len();
+    const ORIG_PROLOGUE: [u8; PATCH_LEN] = CAP_READ_C_PROLOGUE_BYTES;
     unsafe {
         let Some(tramp) = alloc_trampoline() else {
             log!("cap_read_site_c: mmap failed, skipping");
@@ -134,8 +129,8 @@ unsafe fn install_cap_read_hook_c(addr: usize) {
 }
 
 unsafe fn install_cap_read_hook_d(addr: usize) {
-    const PATCH_LEN: usize = 13;
-    const ORIG_PROLOGUE: [u8; PATCH_LEN] = [0x55, 0x48, 0x89, 0xE5, 0x41, 0x56, 0x53, 0x49, 0x89, 0xF6, 0x48, 0x89, 0xFB];
+    const PATCH_LEN: usize = CAP_READ_D_PROLOGUE_BYTES.len();
+    const ORIG_PROLOGUE: [u8; PATCH_LEN] = CAP_READ_D_PROLOGUE_BYTES;
     unsafe {
         let Some(tramp) = alloc_trampoline() else {
             log!("cap_read_site_d: mmap failed, skipping");

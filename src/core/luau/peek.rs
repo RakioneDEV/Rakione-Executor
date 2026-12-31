@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{SIGNAL_HEADER_FIRST, SIGNAL_HEADER_MAGIC, SIGNAL_MAGIC, SIGNAL_NODE_VTABLE_SLOT};
+use crate::core::luau::offsets::{RVA_SIGNAL_HEADER_VFUNC};
 pub(crate) fn std_string(string: usize) -> Option<Vec<u8>> {
     let head = read_bytes(string, 24)?;
     if head[0] & 1 == 0 {
@@ -35,9 +37,9 @@ pub(crate) fn sig_rd(a: usize) -> Option<usize> {
 }
 
 pub(crate) fn sig_is_header(h: usize, base: usize) -> bool {
-    let (Some(w), Some(head)) = (sig_rd(h + 0x10), sig_rd(h + 8)) else { return false };
-    if (w as u32) != 0x7fff_ffff {
+    let (Some(w), Some(head)) = (sig_rd(h + SIGNAL_HEADER_MAGIC), sig_rd(h + SIGNAL_HEADER_FIRST)) else { return false };
+    if (w as u32) != SIGNAL_MAGIC as u32 {
         return false;
     }
-    sig_rd(head + 0x28) == Some(base + 0x25ce50e)
+    sig_rd(head + SIGNAL_NODE_VTABLE_SLOT) == Some(base + RVA_SIGNAL_HEADER_VFUNC)
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_ENV, CL_IS_C, CL_P};
 use crate::core::roblox::state::{CClosure, LClosure, LuaState};
 use crate::core::exec::blob::{FULL_PROTO_CAPS, grant_proto_caps};
 use crate::core::logging::log;
@@ -41,14 +42,14 @@ const HANDLES: &std::ffi::CStr = c"__rk_hook_handles";
 pub(super) const GUARD_FIELD: &[u8] = b"__g";
 
 pub(crate) unsafe fn hooked_original(c: usize) -> Option<usize> {
-    let hooked = if *((c + 3) as *const u8) != 0 {
+    let hooked = if *((c + CL_IS_C) as *const u8) != 0 {
         let function = *((c + C_FUNCTION) as *const usize);
         forward_entry(true).is_some_and(|(f, _)| f == function)
     } else {
-        let code = *((c + 24) as *const usize);
+        let code = *((c + CL_P) as *const usize);
         stub_protos().contains(&code)
     };
-    let env = *((c + 16) as *const usize);
+    let env = *((c + CL_ENV) as *const usize);
     if !hooked || env == 0 {
         return None;
     }
@@ -73,7 +74,7 @@ pub(super) unsafe fn copy_debug_info(l: usize, from: usize, to: usize) {
 
 pub(super) unsafe fn push_closure_clone(l: usize, c: usize) -> Result<usize, &'static str> {
     let nup = *((c + CL_NUPS) as *const u8) as usize;
-    let copy = if *((c + 3) as *const u8) != 0 {
+    let copy = if *((c + CL_IS_C) as *const u8) != 0 {
         let pcc = LUA_PUSHCCLOSURE_ADDR.load(std::sync::atomic::Ordering::Relaxed);
         if pcc == 0 {
             return Err("lua_pushcclosurek unresolved");
@@ -88,7 +89,7 @@ pub(super) unsafe fn push_closure_clone(l: usize, c: usize) -> Result<usize, &'s
         push(l, *((c + C_FUNCTION) as *const usize), std::ptr::null(), nup as i32, *((c + C_CONT) as *const usize));
         let copy = (*((*top_slot(l) - 16) as *const usize)) as usize;
         *((copy + C_DEBUGNAME) as *mut usize) = *((c + C_DEBUGNAME) as *const usize);
-        *((copy + 16) as *mut usize) = *((c + 16) as *const usize);
+        *((copy + CL_ENV) as *mut usize) = *((c + CL_ENV) as *const usize);
         copy
     } else {
         let new = LUAF_NEWLCLOSURE_ADDR.load(std::sync::atomic::Ordering::Relaxed);
@@ -96,7 +97,7 @@ pub(super) unsafe fn push_closure_clone(l: usize, c: usize) -> Result<usize, &'s
             return Err("luaF_newLclosure unresolved");
         }
         let new: unsafe extern "C" fn(usize, i32, usize, usize) -> usize = std::mem::transmute(new);
-        let copy = new(l, nup as i32, *((c + 16) as *const usize), *((c + 24) as *const usize));
+        let copy = new(l, nup as i32, *((c + CL_ENV) as *const usize), *((c + CL_P) as *const usize));
         for i in 0..nup {
             write_value(copy + LCLOSURE_UPVALUES + 16 * i, read_value(c + LCLOSURE_UPVALUES + 16 * i));
         }
@@ -223,7 +224,7 @@ pub(crate) unsafe fn hook_closure(l: usize, target: usize, mut hook: usize) -> i
         }
         let create: CreateTableFn = std::mem::transmute(ct);
         let setfield: SetFieldFn = std::mem::transmute(sf);
-        let guarded = if *((target + 3) as *const u8) != 0 { instance_mt_using(l, target) } else { None };
+        let guarded = if *((target + CL_IS_C) as *const u8) != 0 { instance_mt_using(l, target) } else { None };
         create(l, 0, 4);
         let env = table_ptr(l, -1);
         lua_push_raw(l, RawValue { value: hook, extra: 0, tt: TT_FUNCTION });
@@ -241,7 +242,7 @@ pub(crate) unsafe fn hook_closure(l: usize, target: usize, mut hook: usize) -> i
         lua_push_string(l, handle.as_bytes());
         setfield(l, -2, c"__id".as_ptr());
 
-        let is_c = *((target + 3) as *const u8) != 0;
+        let is_c = *((target + CL_IS_C) as *const u8) != 0;
         if !is_c {
             let load: LuauLoadFn = std::mem::transmute(load);
             if load(l, hook_chunk().as_ptr().cast(), stub.as_ptr(), stub.len(), 0) != 0 {
@@ -258,14 +259,14 @@ pub(crate) unsafe fn hook_closure(l: usize, target: usize, mut hook: usize) -> i
             *((target + C_CONT) as *mut usize) = entry.1;
         } else {
             let stub = *((*top_slot(l) - 16) as *const usize);
-            let proto = *((stub + 24) as *const usize);
-            copy_debug_info(l, *((target + 24) as *const usize), proto);
+            let proto = *((stub + CL_P) as *const usize);
+            copy_debug_info(l, *((target + CL_P) as *const usize), proto);
             stub_protos().insert(proto);
-            *((target + 24) as *mut usize) = proto;
+            *((target + CL_P) as *mut usize) = proto;
             *((target + CL_STACKSIZE) as *mut u8) = *((stub + CL_STACKSIZE) as *const u8);
             gc_barrier(l, target, RawValue { value: proto, extra: 0, tt: TT_PROTO });
         }
-        *((target + 16) as *mut usize) = env;
+        *((target + CL_ENV) as *mut usize) = env;
         gc_barrier(l, target, RawValue { value: env, extra: 0, tt: TT_TABLE });
         if remember_handle(l, &handle, target).is_none() {
             log!("hookfunction: handle not stored, restorefunction cannot use it");
@@ -312,18 +313,18 @@ unsafe fn unhook(l: usize, node: usize, original: usize) -> Result<(), &'static 
     let hooked = push_closure_clone(l, node)?;
     retarget_frames(global, node, hooked);
     *((node + CL_STACKSIZE) as *mut u8) = *((original + CL_STACKSIZE) as *const u8);
-    let env = *((original + 16) as *const usize);
-    *((node + 16) as *mut usize) = env;
+    let env = *((original + CL_ENV) as *const usize);
+    *((node + CL_ENV) as *mut usize) = env;
     gc_barrier(l, node, RawValue { value: env, extra: 0, tt: TT_TABLE });
-    if *((node + 3) as *const u8) != 0 {
+    if *((node + CL_IS_C) as *const u8) != 0 {
         *((node + C_FUNCTION) as *mut usize) = *((original + C_FUNCTION) as *const usize);
         let cont = *((original + C_CONT) as *const usize);
         if cont != 0 {
             *((node + C_CONT) as *mut usize) = cont;
         }
     } else {
-        let proto = *((original + 24) as *const usize);
-        *((node + 24) as *mut usize) = proto;
+        let proto = *((original + CL_P) as *const usize);
+        *((node + CL_P) as *mut usize) = proto;
         gc_barrier(l, node, RawValue { value: proto, extra: 0, tt: TT_PROTO });
     }
     Ok(())
@@ -355,7 +356,7 @@ pub(crate) extern "C" fn rk_restorefunction(l: usize) -> i32 {
             let mut node = target;
             loop {
                 let Some(original) = hooked_original(node) else { break Ok(()) };
-                let env = *((node + 16) as *const usize);
+                let env = *((node + CL_ENV) as *const usize);
                 let found = raw_field(env, HANDLE_FIELD)
                     .is_some_and(|v| v.tt == TT_STRING && tstring_bytes(v.value) == handle.as_bytes());
                 if found {

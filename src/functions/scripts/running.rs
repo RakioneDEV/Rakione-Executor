@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{CL_ENV, CL_IS_C, CL_P, MODULE_MAIN_STATE, MODULE_MAIN_VM, MODULE_VM_MAP, MODULE_VM_MAP_FIRST, MODULE_VM_NODE_STATE, MODULE_VM_NODE_VM, P_SOURCE};
 use crate::core::luau::values::thread_barrier;
 use crate::core::luau::addrs::LUA_NEWTHREAD_ADDR;
 use crate::core::roblox::state::{GlobalState, LuaState};
@@ -44,8 +45,8 @@ pub(crate) extern "C" fn rk_running_scripts(l: usize) -> i32 {
                 }
                 continue;
             }
-            let env = *((addr + 16) as *const usize);
-            if *((addr + 3) as *const u8) != 0 || env == 0 || is_executor_closure(addr) || !envs.insert(env) {
+            let env = *((addr + CL_ENV) as *const usize);
+            if *((addr + CL_IS_C) as *const u8) != 0 || env == 0 || is_executor_closure(addr) || !envs.insert(env) {
                 continue;
             }
             let named = table_any(env, |k, v| {
@@ -55,8 +56,8 @@ pub(crate) extern "C" fn rk_running_scripts(l: usize) -> i32 {
                 }
                 found
             });
-            let proto = *((addr + 24) as *const usize);
-            let source = if named || proto == 0 { 0 } else { *((proto + 8) as *const usize) };
+            let proto = *((addr + CL_P) as *const usize);
+            let source = if named || proto == 0 { 0 } else { *((proto + P_SOURCE) as *const usize) };
             if source != 0 {
                 let source = tstring_bytes(source);
                 sources.insert(source.strip_prefix(b"=").unwrap_or(source));
@@ -85,21 +86,21 @@ pub(crate) extern "C" fn rk_running_scripts(l: usize) -> i32 {
 }
 
 fn module_state(inst: usize, vm: usize, any: Option<u8>) -> Option<u8> {
-    let first = sig_rd(inst + 0x120)? & !7;
-    if first == vm || (first != 0 && Some(sig_rd(inst + 0x128)? as u8) == any) {
-        return Some(sig_rd(inst + 0x128)? as u8);
+    let first = sig_rd(inst + MODULE_MAIN_VM)? & !7;
+    if first == vm || (first != 0 && Some(sig_rd(inst + MODULE_MAIN_STATE)? as u8) == any) {
+        return Some(sig_rd(inst + MODULE_MAIN_STATE)? as u8);
     }
-    let map = sig_rd(inst + 0x150)? & !7;
+    let map = sig_rd(inst + MODULE_VM_MAP)? & !7;
     if map == 0 {
         return Some(0);
     }
-    let mut node = sig_rd(map + 0x10)?;
+    let mut node = sig_rd(map + MODULE_VM_MAP_FIRST)?;
     for _ in 0..256 {
         if node == 0 {
             break;
         }
-        if sig_rd(node + 0x10)? == vm || Some(sig_rd(node + 0x18)? as u8) == any {
-            return Some(sig_rd(node + 0x18)? as u8);
+        if sig_rd(node + MODULE_VM_NODE_VM)? == vm || Some(sig_rd(node + MODULE_VM_NODE_STATE)? as u8) == any {
+            return Some(sig_rd(node + MODULE_VM_NODE_STATE)? as u8);
         }
         node = sig_rd(node)?;
     }

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::core::luau::offsets::{TT_STRING};
+use crate::core::luau::offsets::{TSTRING_DATA, TSTRING_LEN};
 use crate::core::roblox::state::LuaState;
 use crate::core::logging::log;
 use crate::core::luau::addrs::{LUA_GETMETATABLE_ADDR, LUA_SETMETATABLE_ADDR, LUA_SETREADONLY_ADDR};
@@ -69,8 +71,8 @@ pub(crate) extern "C" fn rk_getnamecallmethod(l: usize) -> i32 {
         if nc == 0 {
             lua_push_nil(l);
         } else {
-            let len = (*((nc + 0x14) as *const u32)) as usize;
-            lua_push_string(l, std::slice::from_raw_parts((nc + 0x18) as *const u8, len));
+            let len = (*((nc + TSTRING_LEN) as *const u32)) as usize;
+            lua_push_string(l, std::slice::from_raw_parts((nc + TSTRING_DATA) as *const u8, len));
         }
     }
     1
@@ -80,7 +82,7 @@ pub(crate) extern "C" fn rk_setnamecallmethod(l: usize) -> i32 {
     unsafe {
         let base = *base_slot(l);
         let top = *top_slot(l);
-        if base + 16 <= top && *((base + 12) as *const u32) == 5 {
+        if base + 16 <= top && *((base + 12) as *const u32) == TT_STRING {
             let ts = *(base as *const usize);
             if ts != 0 {
                 *((l + core::mem::offset_of!(LuaState, namecall)) as *mut usize) = ts;

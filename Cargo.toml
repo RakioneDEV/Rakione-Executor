@@ -33,7 +33,6 @@ serde_json = "1"
 ring = "0.17"
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
-# Thumbnail decoding for Discover script cards.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 regex = "1.13.2"
 
@@ -47,5 +46,6 @@ panic = "abort"
 strip = true
 
 [build-dependencies]
+serde_json = "1"
 luau0-src = "0.24.1"
 cc = { version = "1.2", features = ["parallel"] }
